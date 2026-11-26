@@ -1,0 +1,86 @@
+# ============================================================================
+# 🎮 FoxVC 0.7.1 Titan: Interactive Arena Battle Game 🦊
+# Pure C native interactive gaming with real-time player input!
+# ============================================================================
+
+say "================================================================="
+say "   🎮  FOXVC 0.7.1 TITAN: INTERACTIVE ARENA BATTLE  🎮"
+say "================================================================="
+say "You have entered the Arena of Titans to face the Shadow Behemoth!"
+say ""
+
+shift hero_hp = 100
+lock max_hp = 100
+shift hero_potions = 2
+shift boss_hp = 110
+lock boss_max = 110
+shift round = 1
+
+spin hero_hp > 0
+    pick boss_hp <= 0
+        say "✨ 🏆 VICTORY! The Shadow Behemoth has been vanquished! 🏆 ✨"
+        halt
+
+    say "-----------------------------------------------------------------"
+    say "ROUND " + round
+    say "  🦊 HERO HP : " + hero_hp + " / " + max_hp + " (Potions: " + hero_potions + ")"
+    say "  👹 BOSS HP : " + boss_hp + " / " + boss_max
+    say ""
+    say "Choose your tactical action:"
+    say "  [1] Swift Slash      (Reliable ~25 DMG)"
+    say "  [2] Titan Slam       (Heavy ~45 DMG, 25% recoil)"
+    say "  [3] Healing Potion   (Restore +40 HP)"
+    say "  [4] Defend & Parry   (Block boss attack)"
+    say ""
+
+    shift choice = ask "Your Command (1-4) > "
+    say ""
+
+    shift hero_defending = 0
+
+    pick choice == 1
+        say "⚔️ Hero lunges forward with a Swift Slash!"
+        boss_hp = boss_hp - 26
+        say "   Dealt 26 damage to Behemoth!"
+    alt choice == 2
+        say "💥 Hero unleashes a devastating TITAN SLAM!"
+        boss_hp = boss_hp - 46
+        hero_hp = hero_hp - 6
+        say "   Dealt 46 CRITICAL damage! (Took 6 recoil damage)"
+    alt choice == 3
+        pick hero_potions > 0
+            hero_potions = hero_potions - 1
+            hero_hp = hero_hp + 40
+            pick hero_hp > max_hp
+                hero_hp = max_hp
+            say "🧪 Drank a Health Potion! Restored to " + hero_hp + " HP. (" + hero_potions + " left)"
+        otherwise
+            say "⚠️ No potions remaining! Turn spent fumbling belt!"
+    alt choice == 4
+        say "🛡️ Hero raises shield into a fortified Defensive Guard!"
+        hero_defending = 1
+    otherwise
+        say "⚔️ Hero strikes with basic weapon for 18 damage!"
+        boss_hp = boss_hp - 18
+
+    # Boss Counter-Attack
+    pick boss_hp > 0
+        say ""
+        pick hero_defending == 1
+            say "👹 Behemoth smashes down with clubs, but your SHIELD BLOCKS IT!"
+            say "   Parried! Hero took only 4 chip damage!"
+            hero_hp = hero_hp - 4
+        otherwise
+            say "👹 Behemoth retaliates with Dark Claw Sweep!"
+            say "   Hero took 22 damage!"
+            hero_hp = hero_hp - 22
+
+    round = round + 1
+    say ""
+
+pick hero_hp <= 0
+    say "💀 DEFEAT: Hero collapsed in the arena... Better luck next time!"
+otherwise
+    say "================================================================="
+    say "🎉 Congratulations Champion! You conquered the 0.7.1 Titan Arena!"
+    say "================================================================="

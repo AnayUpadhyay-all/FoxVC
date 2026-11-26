@@ -10,73 +10,72 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-and-test:
-    name: Build and test (Ubuntu)
+  build-and-test-linux:
+    name: Build and test (Ubuntu Pure C)
     runs-on: ubuntu-latest
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Compile native C VM with strict warnings
+      - name: Compile Pure C Toolchain with strict warnings (-Werror)
         run: |
-          gcc -Wall -Wextra -Werror -O3 -shared -fPIC \
+          mkdir -p bin
+          gcc -O3 -Wall -Wextra -Werror -Iengine \
+            engine/fox_lexer.c \
+            engine/fox_parser.c \
+            engine/fox_codegen.c \
+            engine/foxvm.c \
+            engine/foxvc_cli.c \
+            -o bin/foxvc -lm
+          gcc -O3 -Wall -Wextra -Werror -shared -fPIC \
             engine/foxvm.c -o engine/foxvm.so -lm
 
-      - name: Run Python unit and differential tests
-        run: python -m unittest discover tests
+      - name: Run Pure C verification suite
+        run: bash tests/run_tests.sh
 
-      - name: Run FoxVC source test suites
-        run: python foxvc test
+      - name: Run FoxVC native test suite
+        run: ./bin/foxvc test tests/native_test_suite.fox
+
+      - name: Run TCO and trap recovery stress fixture
+        run: |
+          OUT=$(./bin/foxvc run tests/tco_and_core_stress.fvc)
+          echo "$OUT"
+          echo "$OUT" | grep -q "ALL TCO AND CORE STRESS CHECKS PASSED"
 
       - name: Lint examples
-        run: python foxvc lint examples/
+        run: ./bin/foxvc lint examples/
 
-      - name: Run TCO and core stress fixture
+      - name: Compile and test WASM bridge on host
         run: |
-          python - <<'PY'
-          from pathlib import Path
-          from engine.runner import run_foxvc
+          gcc -O3 -Wall -Wextra -Werror docs/wasm_bridge.c -o /tmp/wasm_host_test -lm
+          /tmp/wasm_host_test | grep -q "Fib(10) = 55"
 
-          fixture = Path("tests/tco_and_core_stress.fvc")
-          source = fixture.read_text(encoding="utf-8")
-          marker = "# --- CORE CONTROL FLOW AND ERROR RECOVERY ---"
+  build-and-test-windows:
+    name: Build and test (Windows Pure C, Zero Python)
+    runs-on: windows-latest
 
-          if marker not in source:
-              raise SystemExit(f"Missing section marker in {fixture}")
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
 
-          tco_source, core_source = source.split(marker, 1)
+      - name: Compile Pure C Toolchain with MinGW GCC
+        shell: cmd
+        run: |
+          mkdir bin
+          gcc -O3 -Wall -Wextra -Werror -Iengine ^
+            engine\fox_lexer.c ^
+            engine\fox_parser.c ^
+            engine\fox_codegen.c ^
+            engine\foxvm.c ^
+            engine\foxvc_cli.c ^
+            -o bin\foxvc.exe -lm
 
-          # The native C VM supports the TCO/control-flow subset, but not
-          # SETUP_TRAP. Run the trap section separately on the interpreter.
-          native = run_foxvc(
-              tco_source,
-              engine_mode="fast",
-              as_result=True,
-              filename=str(fixture),
-          )
-          if not native.success:
-              raise SystemExit(f"Native C VM TCO run failed: {native.error}")
-          if native.value != 100000:
-              raise SystemExit(
-                  "Native C VM assertions failed or returned an unexpected "
-                  f"sentinel: {native.value!r}"
-              )
-
-          core = run_foxvc(
-              core_source,
-              engine_mode="interp",
-              as_result=True,
-              filename=str(fixture),
-          )
-          if not core.success:
-              raise SystemExit(f"Core control-flow/recovery run failed: {core.error}")
-          if "ALL TCO AND CORE STRESS CHECKS PASSED" not in core.output:
-              raise SystemExit("Stress fixture is missing its completion marker")
-          print("TCO native VM and core interpreter checks completed.")
-          PY
+      - name: Run Windows smoke & AOT build tests
+        shell: cmd
+        run: |
+          bin\foxvc.exe --version
+          bin\foxvc.exe run examples\hello.fox
+          bin\foxvc.exe test tests\native_test_suite.fox
+          bin\foxvc.exe build examples\hello.fox -o hello_win.exe
+          hello_win.exe

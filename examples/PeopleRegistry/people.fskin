@@ -1,0 +1,74 @@
+# ==============================================================================
+# FoxVC Visual Styling Rules (people.fskin)
+# Cascading appearance, responsive rules, transitions, and pseudo-states
+# ==============================================================================
+
+skin PageTheme "page"
+set PageTheme "background" "#080A0F"
+set PageTheme "color" "#F0F4FC"
+set PageTheme "padding" 24
+
+skin HeaderCard "header"
+set HeaderCard "align" "center"
+set HeaderCard "margin" 16
+set HeaderCard "border" "1px solid #1E293B"
+set HeaderCard "background" "#0F1420"
+set HeaderCard "radius" 12
+
+skin RegistryGrid "container" as "deck"
+set RegistryGrid "columns" "repeat(auto-fit, minmax(360px, 1fr))"
+set RegistryGrid "gap" 24
+
+skin TerminalCard "card"
+set TerminalCard "background" "#111726"
+set TerminalCard "border" "1px solid #1E293B"
+set TerminalCard "radius" 12
+set TerminalCard "padding" 24
+set TerminalCard "shadow" "0 8px 24px rgba(0,0,0,0.5)"
+set TerminalCard "transition" "transform 0.2s ease"
+
+skin TerminalCardHover "card" when "hover"
+set TerminalCardHover "transform" "translateY(-4px)"
+set TerminalCardHover "border" "1px solid #FF7A00"
+
+skin ActionButton "button"
+set ActionButton "background" "#FF7A00"
+set ActionButton "color" "#FFFFFF"
+set ActionButton "radius" 8
+set ActionButton "padding" 12
+set ActionButton "weight" "bold"
+set ActionButton "transition" "background 0.15s ease"
+
+skin ActionButtonHover "button" when "hover"
+set ActionButtonHover "background" "#E06900"
+
+skin DangerButton "button"
+set DangerButton "background" "#EF4444"
+set DangerButton "color" "#FFFFFF"
+set DangerButton "radius" 6
+set DangerButton "padding" 6
+set DangerButton "weight" "bold"
+
+skin MetricValue "text"
+set MetricValue "color" "#86EFAC"
+set MetricValue "size" 16
+set MetricValue "weight" "bold"
+
+skin TelemetryInput "input"
+set TelemetryInput "background" "#080C14"
+set TelemetryInput "color" "#FFFFFF"
+set TelemetryInput "border" "1px solid #334155"
+set TelemetryInput "radius" 8
+set TelemetryInput "padding" 12
+
+skin TelemetryInputFocus "input" when "focus"
+set TelemetryInputFocus "border" "1px solid #FF7A00"
+
+skin FeedContainer "container"
+set FeedContainer "max_height" "450px"
+set FeedContainer "overflow" "auto"
+
+# Responsive rules for mobile displays
+skin MobileDeck "container" as "deck" at "mobile"
+set MobileDeck "columns" "1fr"
+set MobileDeck "gap" 16

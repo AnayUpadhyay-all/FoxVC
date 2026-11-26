@@ -1,0 +1,20 @@
+# ==============================================================================
+# FoxVC Application Logic & Reactive State (people.flogic)
+# Native state, asynchronous network fetching, timer events, and storage
+# ==============================================================================
+
+state people_records = []
+state total_people = 0
+state active_filter = ""
+state system_status = "Online"
+
+# Asynchronous operations & storage
+store "system_status" "nominal"
+fetch "/api/people" people_records
+fetch "/api/stats" total_people
+
+# Actions & triggers
+action AddPerson "people_list" "refresh"
+action FilterPeople "people_list" "filter"
+action DeletePerson "people_list" "delete"
+action ClearInputs "person_name" "reset"

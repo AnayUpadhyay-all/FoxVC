@@ -2,4 +2,4 @@
 score = 85
 passed = score >= 50
 say passed
-say score == 85 and passed
+say score == 85 also passed

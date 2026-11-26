@@ -40,44 +40,49 @@ else
     fi
 fi
 
-BIN_PATH="$INSTALL_ROOT/foxvc"
-chmod +x "$BIN_PATH"
+# 2. Compile Standalone Native C Toolchain (Zero Python Dependency)
+echo "⚙️  Building standalone native C toolchain for local CPU..."
+COMPILER=""
+if command -v gcc >/dev/null 2>&1; then
+    COMPILER="gcc"
+elif command -v clang >/dev/null 2>&1; then
+    COMPILER="clang"
+fi
 
-# 2. Determine System Binary Target Directory
+if [ -z "$COMPILER" ]; then
+    echo "❌ Error: A C compiler (gcc or clang) is required to build FoxVC."
+    exit 1
+fi
+
+mkdir -p "$INSTALL_ROOT/bin"
+$COMPILER -O3 -I"$INSTALL_ROOT/engine" \
+    "$INSTALL_ROOT/engine/fox_lexer.c" \
+    "$INSTALL_ROOT/engine/fox_parser.c" \
+    "$INSTALL_ROOT/engine/fox_codegen.c" \
+    "$INSTALL_ROOT/engine/foxvm.c" \
+    "$INSTALL_ROOT/engine/foxvc_cli.c" \
+    -o "$INSTALL_ROOT/bin/foxvc" -lm
+echo "✓ Native C binary compiled: $INSTALL_ROOT/bin/foxvc"
+
+# Build optional shared library
+$COMPILER -O3 -shared -fPIC "$INSTALL_ROOT/engine/foxvm.c" -o "$INSTALL_ROOT/engine/foxvm.so" -lm 2>/dev/null || true
+
+# 3. Determine System Binary Target Directory & Install
 TARGET_BIN=""
 if [ -n "$TERMUX_VERSION" ] || [ -d "/data/data/com.termux" ]; then
-    # Android Termux Environment (default system PATH)
     TARGET_BIN="${PREFIX:-/data/data/com.termux/files/usr}/bin"
     echo "📱 Detected Android (Termux): target is $TARGET_BIN"
 elif [ -w "/usr/local/bin" ]; then
-    # Standard Unix with write permissions to /usr/local/bin
     TARGET_BIN="/usr/local/bin"
     echo "💻 Detected Unix system: target is $TARGET_BIN"
 else
-    # Fallback to user-local directory
     TARGET_BIN="$HOME/.local/bin"
     echo "💻 Detected Unix system: target is $TARGET_BIN"
 fi
 
 mkdir -p "$TARGET_BIN"
-ln -sf "$BIN_PATH" "$TARGET_BIN/foxvc"
+ln -sf "$INSTALL_ROOT/bin/foxvc" "$TARGET_BIN/foxvc"
 chmod +x "$TARGET_BIN/foxvc"
-
-# 3. Compile Native C VM Engine for Device CPU Architecture (ARM64 / x86_64)
-echo "⚙️ Building native C engine for local CPU..."
-COMPILER=""
-if command -v clang >/dev/null 2>&1; then
-    COMPILER="clang"
-elif command -v gcc >/dev/null 2>&1; then
-    COMPILER="gcc"
-fi
-
-if [ -n "$COMPILER" ]; then
-    $COMPILER -O3 -shared -fPIC "$INSTALL_ROOT/engine/foxvm.c" -o "$INSTALL_ROOT/engine/foxvm.so" -lm 2>/dev/null || true
-    if [ -f "$INSTALL_ROOT/engine/foxvm.so" ]; then
-        echo "✓ Native C engine compiled successfully."
-    fi
-fi
 
 # 4. PATH Configuration (if not already present)
 if ! echo "$PATH" | tr ":" "\n" | grep -qx "$TARGET_BIN"; then

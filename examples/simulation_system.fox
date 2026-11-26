@@ -31,7 +31,7 @@ say "Tick 1 - Hull Temp: " + hull_temp
 say "Tick 1 - Shield: " + shield_energy
 
 # Dynamic Condition Check 1
-is_entry_stable_1 = (velocity < 2300) and (hull_temp < 1200) and (shield_energy > 0)
+is_entry_stable_1 = (velocity < 2300) also (hull_temp < 1200) also (shield_energy > 0)
 say "Tick 1 Stability Verified: " + is_entry_stable_1
 
 # Step 3: Time Slice 2 - Upper Stratosphere (dt = 10s)
@@ -72,10 +72,10 @@ say "Tick 3 - Hull Temp: " + hull_temp
 say "Tick 3 - Shield: " + shield_energy
 
 # Step 5: Mission Viability & Flight Window Assertion
-is_velocity_nominal = (velocity > 300) and (velocity < 1500)
+is_velocity_nominal = (velocity > 300) also (velocity < 1500)
 is_temp_tolerable = hull_temp < 2500
 is_shield_positive = shield_energy > 0
-is_flight_viable = is_velocity_nominal and is_temp_tolerable and is_shield_positive
+is_flight_viable = is_velocity_nominal also is_temp_tolerable also is_shield_positive
 
 say "Flight Envelope Nominal: " + is_velocity_nominal
 say "Thermal Load Tolerable: " + is_temp_tolerable

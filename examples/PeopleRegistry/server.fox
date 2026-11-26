@@ -1,0 +1,121 @@
+# ==============================================================================
+# FoxVC People Registry Full-Stack Web Server (server.fox)
+# Uniting:
+#   - Database: Native FoxVC SQLite Module (database.fox)
+#   - Structure: Semantic Document Model (people.fweb)
+#   - Skin: Cyberpunk Theme & Visual Styling (people.fskin)
+#   - Logic: Reactive Client State & API Handlers (people.flogic)
+# ==============================================================================
+
+fuse "./database.fox"
+
+say "=================================================="
+say "   🦊 Starting FoxVC People Registry Server       "
+say "=================================================="
+
+# 1. Initialize SQLite Database
+database.init_db()
+
+# 2. Asset Loader
+act load_asset(filename)
+    content = readFile(filename)
+    pick len(content) == 0
+        content = readFile("examples/PeopleRegistry/" + filename)
+    pick len(content) == 0
+        content = readFile("/home/anay/FoxVC/examples/PeopleRegistry/" + filename)
+    emit content
+
+portal_html = load_asset("portal.html")
+fweb_src = load_asset("people.fweb")
+fskin_src = load_asset("people.fskin")
+flogic_src = load_asset("people.flogic")
+db_src = load_asset("database.fox")
+
+# 3. Create HTTP Server on port 8085
+srv = httpServer(8085, "127.0.0.1")
+
+# Route: GET / (Main Interactive Dashboard)
+act handle_home(req)
+    emit httpResponse(portal_html, 200, pack { content_type: "text/html; charset=utf-8" })
+
+httpRoute(srv, "GET", "/", handle_home)
+
+# Route: GET /api/people (List all people)
+act handle_get_people(req)
+    rows = database.get_all()
+    emit httpResponse(rows)
+
+httpRoute(srv, "GET", "/api/people", handle_get_people)
+
+# Route: POST /api/people (Insert person)
+act handle_post_people(req)
+    body = req.json
+    name = ""
+    role = "Member"
+    email = ""
+    pick body != blank
+        pick body["name"] != blank
+            name = body["name"]
+        pick body["role"] != blank
+            role = body["role"]
+        pick body["email"] != blank
+            email = body["email"]
+    res = database.add_person(name, role, email)
+    emit httpResponse(res)
+
+httpRoute(srv, "POST", "/api/people", handle_post_people)
+
+# Route: POST /api/people/delete (Delete person by ID)
+act handle_delete_people(req)
+    body = req.json
+    target_id = ""
+    pick body != blank
+        pick body["id"] != blank
+            target_id = body["id"]
+    res = database.delete_person(target_id)
+    emit httpResponse(res)
+
+httpRoute(srv, "POST", "/api/people/delete", handle_delete_people)
+
+# Route: GET /api/stats (Database Statistics)
+act handle_stats(req)
+    total = database.count()
+    emit httpResponse(pack { count: total, engine: "FoxVC SQLite Shelf 2.0" })
+
+httpRoute(srv, "GET", "/api/stats", handle_stats)
+
+# Architecture inspection routes
+act handle_src_fweb(req)
+    emit httpResponse(fweb_src, 200, pack { content_type: "text/plain; charset=utf-8" })
+
+httpRoute(srv, "GET", "/source/fweb", handle_src_fweb)
+
+act handle_src_fskin(req)
+    emit httpResponse(fskin_src, 200, pack { content_type: "text/plain; charset=utf-8" })
+
+httpRoute(srv, "GET", "/source/fskin", handle_src_fskin)
+
+act handle_src_flogic(req)
+    emit httpResponse(flogic_src, 200, pack { content_type: "text/plain; charset=utf-8" })
+
+httpRoute(srv, "GET", "/source/flogic", handle_src_flogic)
+
+act handle_src_database(req)
+    emit httpResponse(db_src, 200, pack { content_type: "text/plain; charset=utf-8" })
+
+httpRoute(srv, "GET", "/source/database", handle_src_database)
+
+# 4. Start HTTP Server
+httpStart(srv)
+url = "http://127.0.0.1:" + srv.port
+say "🚀 FoxVC Web Server active at " + url
+say "   - Full-Stack UI: " + url + "/"
+say "   - REST API:      " + url + "/api/people"
+say "=================================================="
+
+# 5. Automatically open in browser
+execCmd("xdg-open " + url + " >/dev/null 2>&1 &")
+
+# 6. Keep Alive Loop
+spin srv.running == 1
+    sleep(0.5)

@@ -12,7 +12,7 @@ is_valid_user = username != ""
 base_score = 100
 bonus = 25
 total_score = base_score + bonus
-has_max_rating = (total_score >= 120) and is_valid_user
+has_max_rating = (total_score >= 120) also is_valid_user
 
 say "=== PILOT ACCESS PROFILE ==="
 say "Pilot ID: " + username

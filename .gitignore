@@ -25,6 +25,7 @@ __pycache__/
 # Python caches
 # Sensitive configs
 ship_check.py
+bin/
 *.so
 *.swp
 Thumbs.db
@@ -34,3 +35,4 @@ venv/
 .vscode/
 make_readme.py
 peak_test.py
+graphify-out/

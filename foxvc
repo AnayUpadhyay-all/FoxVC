@@ -1,13 +1,32 @@
-#!/usr/bin/env python3
-import os
-import sys
+#!/bin/sh
+# ============================================================================
+# FoxVC Standalone Native C Launcher
+# Zero Python runtime dependency: Runs pure compiled C binary directly
+# ============================================================================
+set -e
 
-# Ensure repository root is in Python module path
-repo_root = os.path.dirname(os.path.abspath(__file__))
-if repo_root not in sys.path:
-    sys.path.insert(0, repo_root)
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+BIN="$SCRIPT_DIR/bin/foxvc"
 
-from engine.cli import main
+if [ ! -x "$BIN" ]; then
+    echo "⚙️  Compiling native FoxVC C binary..." >&2
+    mkdir -p "$SCRIPT_DIR/bin"
+    CC="${CC:-gcc}"
+    if ! command -v "$CC" >/dev/null 2>&1; then
+        if command -v clang >/dev/null 2>&1; then
+            CC="clang"
+        else
+            echo "❌ Error: Neither gcc nor clang was found. Please install a C compiler." >&2
+            exit 1
+        fi
+    fi
+    $CC -O3 -I"$SCRIPT_DIR/engine" \
+        "$SCRIPT_DIR/engine/fox_lexer.c" \
+        "$SCRIPT_DIR/engine/fox_parser.c" \
+        "$SCRIPT_DIR/engine/fox_codegen.c" \
+        "$SCRIPT_DIR/engine/foxvm.c" \
+        "$SCRIPT_DIR/engine/foxvc_cli.c" \
+        -o "$BIN" -lm
+fi
 
-if __name__ == "__main__":
-    main()
+exec "$BIN" "$@"

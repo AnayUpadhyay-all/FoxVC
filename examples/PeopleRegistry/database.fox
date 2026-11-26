@@ -1,0 +1,67 @@
+# ==============================================================================
+# FoxVC Native Database Module (database.fox)
+# Written entirely in pure FoxVC (Specification v2.0.0)
+# Manages SQLite embedded relational persistence for the People Registry
+# ==============================================================================
+
+db = dbOpen("people_registry.db")
+
+act init_db()
+    dbExecute(db, "CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT, email TEXT, created_at REAL)")
+    rows = dbQuery(db, "SELECT COUNT(*) as total FROM people")
+    pick rows[0].total == 0
+        ts = time()
+        dbExecute(db, "INSERT INTO people VALUES (?, ?, ?, ?, ?)", [uuid(), "Anay Upadhyay", "FoxVC Creator & Systems Architect", "anay@nexussystems.dev", ts])
+        dbExecute(db, "INSERT INTO people VALUES (?, ?, ?, ?, ?)", [uuid(), "Ada Lovelace", "Pioneer of Computer Algorithms", "ada@analytical.engine", ts + 1])
+        dbExecute(db, "INSERT INTO people VALUES (?, ?, ?, ?, ?)", [uuid(), "Alan Turing", "Father of Theoretical Computer Science", "alan@bletchley.uk", ts + 2])
+        dbExecute(db, "INSERT INTO people VALUES (?, ?, ?, ?, ?)", [uuid(), "Grace Hopper", "Compiler Inventor & Computer Pioneer", "grace@nanosecond.navy", ts + 3])
+        say "✓ FoxVC Database initialized with seed registry."
+    otherwise
+        say "✓ FoxVC Database connected with existing records: " + rows[0].total
+    emit aye
+
+act add_person(name, role, email)
+    pick name == blank either name == ""
+        emit pack { ok: nay, error: "Name is required" }
+    clean_role = "Member"
+    pick role != blank also role != ""
+        clean_role = role
+    clean_email = "unspecified"
+    pick email != blank also email != ""
+        clean_email = email
+    
+    p_id = uuid()
+    ts = time()
+    res = dbExecute(db, "INSERT INTO people VALUES (?, ?, ?, ?, ?)", [p_id, name, clean_role, clean_email, ts])
+    pick res.ok == 1
+        emit pack { ok: aye, id: p_id, name: name, role: clean_role, email: clean_email, created_at: ts }
+    otherwise
+        emit pack { ok: nay, error: res.error }
+
+act get_all()
+    rows = dbQuery(db, "SELECT id, name, role, email, created_at FROM people ORDER BY created_at DESC")
+    emit rows
+
+act delete_person(id)
+    pick id == blank either id == ""
+        emit pack { ok: nay, error: "Missing ID" }
+    res = dbExecute(db, "DELETE FROM people WHERE id = ?", [id])
+    emit pack { ok: aye, rows_affected: res.rows_affected }
+
+act search(query)
+    clean_q = "%" + query + "%"
+    rows = dbQuery(db, "SELECT id, name, role, email, created_at FROM people WHERE name LIKE ? OR role LIKE ? OR email LIKE ? ORDER BY created_at DESC", [clean_q, clean_q, clean_q])
+    emit rows
+
+act count()
+    rows = dbQuery(db, "SELECT COUNT(*) as total FROM people")
+    emit rows[0].total
+
+emit pack {
+    init_db: init_db,
+    add_person: add_person,
+    get_all: get_all,
+    delete_person: delete_person,
+    search: search,
+    count: count
+}

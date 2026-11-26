@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🦊 FoxVC 0.7.1 Titan • 3D Warp Flight Arena</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #030206;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "DejaVu Sans", monospace;
+            color: #fed7aa;
+        }
+
+        #gameCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: crosshair;
+        }
+
+        /* Sci-Fi Hologram HUD */
+        .hud-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 24px;
+        }
+
+        .hud-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+        }
+
+        .brand-panel {
+            background: rgba(14, 10, 20, 0.75);
+            border: 1px solid rgba(255, 122, 0, 0.4);
+            border-left: 4px solid #ff7a00;
+            padding: 12px 20px;
+            border-radius: 6px;
+            backdrop-filter: blur(8px);
+            box-shadow: 0 4px 20px rgba(255, 122, 0, 0.15);
+        }
+
+        .brand-title {
+            font-size: 18px;
+            font-weight: 800;
+            color: #ff9d42;
+            letter-spacing: 1.5px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .brand-sub {
+            font-size: 11px;
+            color: #38bdf8;
+            margin-top: 4px;
+            letter-spacing: 0.8px;
+        }
+
+        .stats-panel {
+            display: flex;
+            gap: 16px;
+        }
+
+        .stat-card {
+            background: rgba(14, 10, 20, 0.75);
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            border-radius: 6px;
+            padding: 10px 16px;
+            text-align: right;
+            backdrop-filter: blur(8px);
+        }
+
+        .stat-label {
+            font-size: 10px;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .stat-value {
+            font-size: 20px;
+            font-weight: 800;
+            color: #ffffff;
+            font-family: monospace;
+        }
+
+        .stat-value.gold { color: #facc15; }
+        .stat-value.cyan { color: #38bdf8; }
+        .stat-value.green { color: #4ade80; }
+
+        /* Crosshair Reticle in Center */
+        .reticle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 32px;
+            height: 32px;
+            border: 1.5px solid rgba(255, 122, 0, 0.5);
+            border-radius: 50%;
+            pointer-events: none;
+            transition: width 0.1s, height 0.1s;
+        }
+
+        .reticle::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 4px;
+            height: 4px;
+            background: #ff7a00;
+            border-radius: 50%;
+        }
+
+        /* Bottom Controls Bar */
+        .hud-bottom {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+        }
+
+        .controls-hint {
+            background: rgba(14, 10, 20, 0.75);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 6px;
+            padding: 10px 18px;
+            font-size: 12px;
+            color: #cbd5e1;
+            backdrop-filter: blur(8px);
+            line-height: 1.6;
+        }
+
+        .controls-hint kbd {
+            background: #1e1b29;
+            border: 1px solid #475569;
+            padding: 2px 6px;
+            border-radius: 4px;
+            color: #ff9d42;
+            font-weight: bold;
+            font-size: 11px;
+        }
+
+        .shield-bar-container {
+            width: 240px;
+            background: rgba(14, 10, 20, 0.75);
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            border-radius: 6px;
+            padding: 12px;
+            backdrop-filter: blur(8px);
+        }
+
+        .shield-label {
+            font-size: 11px;
+            font-weight: bold;
+            color: #38bdf8;
+            margin-bottom: 6px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .progress-track {
+            width: 100%;
+            height: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ff7a00, #38bdf8);
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.6);
+            transition: width 0.15s ease-out;
+        }
+
+        /* Game Over / Start Modal */
+        #startModal {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(11, 8, 18, 0.92);
+            border: 2px solid #ff7a00;
+            box-shadow: 0 0 40px rgba(255, 122, 0, 0.4);
+            border-radius: 12px;
+            padding: 32px 48px;
+            text-align: center;
+            backdrop-filter: blur(12px);
+            z-index: 100;
+        }
+
+        #startModal h1 {
+            font-size: 32px;
+            color: #ff9d42;
+            letter-spacing: 2px;
+            margin-bottom: 12px;
+        }
+
+        #startModal p {
+            font-size: 14px;
+            color: #cbd5e1;
+            margin-bottom: 24px;
+            line-height: 1.6;
+        }
+
+        .play-btn {
+            background: linear-gradient(135deg, #ff7a00, #ea580c);
+            border: none;
+            color: #ffffff;
+            font-size: 16px;
+            font-weight: 800;
+            padding: 14px 36px;
+            border-radius: 8px;
+            cursor: pointer;
+            letter-spacing: 1px;
+            box-shadow: 0 4px 15px rgba(255, 122, 0, 0.5);
+            transition: all 0.2s;
+        }
+
+        .play-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 6px 25px rgba(255, 122, 0, 0.7);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="reticle"></div>
+
+    <div class="hud-overlay">
+        <!-- Top HUD -->
+        <div class="hud-top">
+            <div class="brand-panel">
+                <div class="brand-title">
+                    <span>🦊 FOXVC 0.7.1 TITAN</span>
+                </div>
+                <div class="brand-sub">Real-Time 3D Perspective Warp Engine</div>
+            </div>
+
+            <div class="stats-panel">
+                <div class="stat-card">
+                    <div class="stat-label">Frame Rate</div>
+                    <div class="stat-value cyan" id="fpsDisplay">-- FPS</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Warp Velocity</div>
+                    <div class="stat-value cyan" id="speedDisplay">1.0x</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Score</div>
+                    <div class="stat-value gold" id="scoreDisplay">0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Enemies Destroyed</div>
+                    <div class="stat-value green" id="killsDisplay">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom HUD -->
+        <div class="hud-bottom">
+            <div class="controls-hint">
+                <div><kbd>Mouse</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> : Steer Starfighter</div>
+                <div><kbd>Left Click</kbd> or <kbd>Space</kbd> : Dual Plasma Lasers</div>
+                <div><kbd>Shift</kbd> : Hyper-Warp Boost (Instant 3x Speed)</div>
+            </div>
+
+            <div class="shield-bar-container">
+                <div class="shield-label">
+                    <span>HULL SHIELD</span>
+                    <span id="shieldPct">100%</span>
+                </div>
+                <div class="progress-track">
+                    <div class="progress-fill" id="shieldFill"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Start / Game Over Modal -->
+    <div id="startModal">
+        <h1>🦊 TITAN 3D STARFIGHTER</h1>
+        <p>
+            Experience ultra-fast, real-time 3D perspective projection and space combat.<br/>
+            Dodge rotating asteroid polyhedrons and destroy incoming enemy raiders.
+        </p>
+        <button class="play-btn" id="startBtn">▶ ENGAGE 3D FLIGHT</button>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>

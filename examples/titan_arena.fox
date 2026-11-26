@@ -1,0 +1,141 @@
+# ============================================================================
+# ⚔️ FoxVC 0.7.1 Titan Arena: Roguelike Combat Engine 🦊
+# Demonstrates: Functions (act/emit), Conditionals (pick/otherwise),
+# Loops (spin), State Tracking, and High-Speed Simulation Benchmarking.
+# ============================================================================
+
+say "================================================================="
+say "   ⚔️  FOXVC 0.7.1 TITAN ARENA: ROGUELIKE BATTLE SIMULATOR  ⚔️"
+say "================================================================="
+say ""
+
+# 1. Combat Calculation Subroutines
+act calc_damage(atk, def, is_crit)
+    lock base = atk - def
+    pick base < 1
+        base = 1
+    pick is_crit == 1
+        emit base * 2
+    emit base
+
+act clamp_hp(hp, max_hp)
+    pick hp > max_hp
+        emit max_hp
+    emit hp
+
+# 2. Hero Character Setup
+lock hero_name = "Shadow Fox"
+lock max_hp = 120
+shift hero_hp = 120
+lock hero_atk = 32
+lock hero_def = 8
+shift gold = 0
+shift kills = 0
+
+say "Hero Class : " + hero_name
+say "Base Stats : HP 120 | ATK 32 | DEF 8"
+say "Objective  : Slay dungeon monsters and defeat the Titan Dragon!"
+say "-----------------------------------------------------------------"
+
+# 3. Encounter 1: Dungeon Goblin Scout
+say "[Encounter 1] A vicious Goblin Scout lunges from the dark!"
+shift goblin_hp = 45
+lock goblin_atk = 18
+lock goblin_def = 4
+
+spin goblin_hp > 0
+    # Hero attacks goblin (with critical strike)
+    lock hero_dmg = calc_damage(hero_atk, goblin_def, 1)
+    goblin_hp = goblin_hp - hero_dmg
+    say "  🗡️ Hero delivers a CRITICAL STRIKE for " + hero_dmg + " damage!"
+
+    pick goblin_hp <= 0
+        say "  💀 Goblin Scout was slain!"
+        kills = kills + 1
+        gold = gold + 25
+    otherwise
+        # Goblin retaliates
+        lock gob_dmg = calc_damage(goblin_atk, hero_def, 0)
+        hero_hp = hero_hp - gob_dmg
+        say "  🩸 Goblin hits Hero for " + gob_dmg + " damage. (Hero HP: " + hero_hp + ")"
+
+say "  💰 Found 25 Gold on the Goblin corpse. Total Gold: " + gold
+say ""
+
+# 4. Rest & Potion Healing
+say "[Campfire] Drinking Elixir of Recovery..."
+hero_hp = clamp_hp(hero_hp + 30, max_hp)
+say "  ✨ Hero recovers 30 HP. Current HP: " + hero_hp + " / 120"
+say ""
+
+# 5. Encounter 2: Iron Orc Warlord
+say "[Encounter 2] Iron Orc Warlord challenges you in the arena!"
+shift orc_hp = 80
+lock orc_atk = 26
+lock orc_def = 10
+
+spin orc_hp > 0
+    lock dmg = calc_damage(hero_atk, orc_def, 0)
+    orc_hp = orc_hp - dmg
+    say "  ⚔️ Hero slashes Iron Orc for " + dmg + " damage. (Orc HP: " + orc_hp + ")"
+
+    pick orc_hp <= 0
+        say "  🏆 Iron Orc Warlord collapses in defeat!"
+        kills = kills + 1
+        gold = gold + 75
+    otherwise
+        lock orc_hit = calc_damage(orc_atk, hero_def, 0)
+        hero_hp = hero_hp - orc_hit
+        say "  🛡️ Orc strikes back for " + orc_hit + " damage. (Hero HP: " + hero_hp + ")"
+
+say "  💎 Looted Warlord Hoard! Total Gold: " + gold
+say ""
+
+# Resting before the boss
+say "[Altar of Titan] Drinking Greater Healing Draft..."
+hero_hp = clamp_hp(hero_hp + 50, max_hp)
+say "  ✨ Hero restored to " + hero_hp + " / " + max_hp + " HP!"
+say ""
+
+# 6. Encounter 3: The Titan Dragon (Boss)
+say "[Final Boss] 🐉 THE ANCIENT TITAN DRAGON AWAKENS!"
+shift dragon_hp = 140
+lock dragon_atk = 34
+lock dragon_def = 14
+
+spin dragon_hp > 0
+    lock crit_roll = 1
+    lock boss_dmg = calc_damage(hero_atk, dragon_def, crit_roll)
+    dragon_hp = dragon_hp - boss_dmg
+    say "  ⚡ HERO UNLEASHES TITAN BLADE FOR " + boss_dmg + " CRIT DAMAGE! (Dragon HP: " + dragon_hp + ")"
+
+    pick dragon_hp <= 0
+        say "  ✨ 🐉 THE TITAN DRAGON HAS FALLEN! ARENA CONQUERED! 🐉 ✨"
+        kills = kills + 1
+        gold = gold + 500
+    otherwise
+        lock dragon_hit = calc_damage(dragon_atk, hero_def, 0)
+        hero_hp = hero_hp - dragon_hit
+        say "  🔥 Dragon breath scorches Hero for " + dragon_hit + " damage! (Hero HP: " + hero_hp + ")"
+
+say ""
+say "================================================================="
+say "🏆 VICTORY REPORT:"
+say "  Monsters Slain : " + kills
+say "  Gold Collected : " + gold
+say "  Remaining HP   : " + hero_hp + " / " + max_hp
+say "================================================================="
+say ""
+
+# 7. Titan Engine Stress Simulation (10,000 Arena Battle Rounds)
+say "⚡ Benchmarking: Simulating 10,000 rapid dungeon combat rounds..."
+shift battle_count = 0
+shift test_hp = 100000
+
+spin battle_count < 10000
+    lock round_dmg = calc_damage(35, 12, 1)
+    test_hp = test_hp - round_dmg
+    battle_count = battle_count + 1
+
+say "✓ Completed 10,000 combat simulations in native Titan C VM!"
+say "================================================================="

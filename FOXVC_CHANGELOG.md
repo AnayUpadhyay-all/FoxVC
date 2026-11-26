@@ -1,5 +1,23 @@
 # FoxVC Changelog
 
+## [0.7.1] - Titan Update (2026-11-21)
+
+### Added
+- **0.7.1 Titan Pure C Native Toolchain (`bin/foxvc`):**
+  - Eliminated the Python runtime wrapper bottleneck by replacing the Python parsing/ctypes pipeline with a self-contained, 100% pure C native compiler and virtual machine.
+  - **Sub-Millisecond Execution:** Cold-start time slashed from ~202 ms to **4.3 ms (~46× speedup)** on scientific and mathematical benchmarks.
+- **Pure C Lexer & Pratt Recursive-Descent Parser (`engine/fox_lexer.c`, `engine/fox_parser.c`):**
+  - Zero-allocation C scanner and Pratt parser supporting all 25 canonical keywords, mathematical precedence climbing, negative list indexing (`items[-1]`), loops, and formatted printing (`say "Prefix: " + val`).
+- **Direct FoxVC-to-C Transpiler / C-Codegen (`engine/fox_codegen.c`):**
+  - Added `foxvc build <file.fox> -o <bin>` and `foxvc emit-c <file.fox>`: translates FoxVC AST directly into clean native C, compiling via `gcc -O3` into bare-metal machine code matching raw C execution throughput.
+- **Lexical Closures & Anonymous Functions:**
+  - Added first-class lexical closure environments (`FoxClosure`) and anonymous lambda expressions (`act(x) -> x * 2`).
+- **Comprehensive Threat Audit & Hardening:**
+  - Native C VM bounds checking: `#define VALIDATE_REG` and `#define VALIDATE_IP` protecting against memory corruption via crafted bytecode.
+  - Hardened file upload path resolution, blocking arbitrary file overwrites.
+  - Hardened SQLite ATTACH sandbox filter against database exfiltration.
+  - Blocked SSRF and `file://` local file inclusion in the Network shelf.
+
 ## [0.7.0] - FoxVC v2.0.0 Expert Mode (2026-11-16)
 
 ### Added

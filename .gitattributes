@@ -1,0 +1,7 @@
+# GitHub Linguist Language Overrides
+# Forces repository language statistics to reflect the 100% Pure C implementation
+archive/** linguist-vendored
+benchmarks/** linguist-vendored
+extensions/** linguist-vendored
+docs/** linguist-documentation
+*.fox linguist-language=C

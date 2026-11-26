@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FoxVC People Registry & Database</title>
+  <style>
+    :root {
+      --bg-root: #080a0f;
+      --bg-surface: #0f1420;
+      --bg-card: #111726;
+      --bg-card-hover: #161e32;
+      --bg-input: #080c14;
+      --border-subtle: #1e293b;
+      --border-accent: #ff7a00;
+      --border-focus: #ffa94d;
+      --text-main: #f0f4fc;
+      --text-muted: #94a3b8;
+      --text-accent: #ff7a00;
+      --accent-green: #34d399;
+      --accent-red: #ef4444;
+      --accent-blue: #38bdf8;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-root);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 24px;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    /* Operations Header (fweb: header, fskin: HeaderCard) */
+    header {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-bottom: 2px solid var(--border-accent);
+      border-radius: var(--radius-lg);
+      padding: 20px 28px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 28px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      font-size: 32px;
+      filter: drop-shadow(0 0 12px rgba(255, 122, 0, 0.6));
+    }
+
+    .brand h1 {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--text-main);
+      letter-spacing: -0.5px;
+    }
+
+    .brand h1 span {
+      color: var(--border-accent);
+    }
+
+    .brand p {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .badge-sqlite {
+      background: #064e3b33;
+      border-color: #059669;
+      color: var(--accent-green);
+    }
+
+    .badge-foxvc {
+      background: #7c2d1233;
+      border-color: #c2410c;
+      color: #fb923c;
+    }
+
+    .badge-count {
+      background: #0c4a6e33;
+      border-color: #0284c7;
+      color: var(--accent-blue);
+    }
+
+    /* Responsive Grid (fweb: deck, fskin: RegistryGrid) */
+    .deck-grid {
+      display: grid;
+      grid-template-columns: 420px 1fr;
+      gap: 24px;
+      margin-bottom: 32px;
+    }
+
+    @media (max-width: 960px) {
+      .deck-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Cards (fweb: card, fskin: TerminalCard) */
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, transparent, var(--border-accent), transparent);
+      opacity: 0.6;
+    }
+
+    .card h2 {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--border-focus);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+    }
+
+    .card h2 .sub-tag {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-weight: 400;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    /* Form Inputs (fweb: input, fskin: TelemetryInput) */
+    .form-group {
+      margin-bottom: 14px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    input[type="text"], input[type="email"] {
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid #2a374a;
+      border-radius: var(--radius-sm);
+      color: var(--text-main);
+      padding: 12px 14px;
+      font-size: 14px;
+      outline: none;
+      transition: all 0.2s ease;
+    }
+
+    input[type="text"]:focus, input[type="email"]:focus {
+      border-color: var(--border-accent);
+      box-shadow: 0 0 0 2px rgba(255, 122, 0, 0.2);
+    }
+
+    /* Buttons (fweb: button, fskin: ActionButton) */
+    .btn-primary {
+      width: 100%;
+      background: var(--border-accent);
+      color: #ffffff;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 13px 18px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: all 0.2s ease;
+      box-shadow: 0 4px 14px rgba(255, 122, 0, 0.3);
+      margin-top: 10px;
+    }
+
+    .btn-primary:hover {
+      background: #e06900;
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(255, 122, 0, 0.45);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    .btn-danger {
+      background: #dc262622;
+      border: 1px solid #ef4444;
+      color: #fca5a5;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-danger:hover {
+      background: var(--accent-red);
+      color: #fff;
+    }
+
+    .quick-seeds {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px dashed var(--border-subtle);
+    }
+
+    .seed-btn {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #94a3b8;
+      border-radius: 14px;
+      padding: 4px 10px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .seed-btn:hover {
+      border-color: var(--border-accent);
+      color: #fff;
+    }
+
+    .toast {
+      margin-top: 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 500;
+      display: none;
+      animation: fadeIn 0.3s;
+    }
+
+    .toast.success {
+      display: block;
+      background: #064e3b44;
+      border: 1px solid #059669;
+      color: #6ee7b7;
+    }
+
+    .toast.error {
+      display: block;
+      background: #7f1d1d44;
+      border: 1px solid #b91c1c;
+      color: #fca5a5;
+    }
+
+    /* Records List (fweb: people_list, fskin: FeedContainer) */
+    .search-bar {
+      margin-bottom: 16px;
+      display: flex;
+      gap: 10px;
+    }
+
+    .records-deck {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 480px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .records-deck::-webkit-scrollbar {
+      width: 6px;
+    }
+    .records-deck::-webkit-scrollbar-track {
+      background: var(--bg-input);
+      border-radius: 4px;
+    }
+    .records-deck::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 4px;
+    }
+
+    .person-row {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 14px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      transition: all 0.2s ease;
+    }
+
+    .person-row:hover {
+      border-color: #3b82f6;
+      background: var(--bg-card-hover);
+      transform: translateX(3px);
+    }
+
+    .person-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ff7a00, #b45309);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      color: #fff;
+      font-size: 16px;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+    }
+
+    .person-info h3 {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .role-badge {
+      font-size: 11px;
+      background: #1e293b;
+      color: #38bdf8;
+      border: 1px solid #0369a1;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-weight: 600;
+    }
+
+    .person-info p {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+
+    .person-info .meta {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--text-muted);
+    }
+
+    /* Architecture Inspection Section */
+    .arch-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+    }
+
+    .arch-tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border-subtle);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      background: #111726;
+      border: 1px solid #1e293b;
+      color: #94a3b8;
+      padding: 8px 16px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      background: #ff7a0022;
+      border-color: var(--border-accent);
+      color: #ff9d3b;
+    }
+
+    .code-viewer {
+      background: #080a0f;
+      border: 1px solid #1e293b;
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      font-family: "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 13px;
+      color: #e2e8f0;
+      overflow-x: auto;
+      max-height: 380px;
+      line-height: 1.5;
+      white-space: pre;
+    }
+
+    footer {
+      margin-top: auto;
+      padding-top: 24px;
+      text-align: center;
+      font-size: 12px;
+      color: #64748b;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header Card -->
+    <header>
+      <div class="brand">
+        <div class="brand-icon">🦊</div>
+        <div>
+          <h1>FoxVC <span>People Registry</span></h1>
+          <p>Full-Stack Application with Native SQLite Persistence & Decoupled Web Architecture</p>
+        </div>
+      </div>
+      <div class="badges">
+        <div class="badge badge-foxvc">⚡ FoxVC v2.0 (Engine 0.7.0)</div>
+        <div class="badge badge-sqlite">● SQLite Engine Active</div>
+        <div class="badge badge-count" id="badgeCount">● 0 People Persisted</div>
+      </div>
+    </header>
+
+    <!-- Main Operational Grid -->
+    <div class="deck-grid">
+      <!-- Subsystem 1: Registration Terminal -->
+      <div class="card">
+        <h2>
+          <span>Register Person</span>
+          <span class="sub-tag">fweb Form Deck</span>
+        </h2>
+
+        <form id="personForm" onsubmit="handleFormSubmit(event)">
+          <div class="form-group">
+            <label for="nameInput">Full Name *</label>
+            <input type="text" id="nameInput" placeholder="e.g. Margaret Hamilton" required autofocus />
+          </div>
+
+          <div class="form-group">
+            <label for="roleInput">Role / Designation</label>
+            <input type="text" id="roleInput" placeholder="e.g. Apollo Flight Lead" />
+          </div>
+
+          <div class="form-group">
+            <label for="emailInput">Email Address</label>
+            <input type="email" id="emailInput" placeholder="e.g. margaret@nasa.gov" />
+          </div>
+
+          <button type="submit" class="btn-primary" id="submitBtn">
+            <span>💾 Save to FoxVC Database</span>
+          </button>
+        </form>
+
+        <div id="toastMessage" class="toast"></div>
+
+        <div class="quick-seeds">
+          <span style="font-size: 11px; color: #64748b; align-self: center;">Quick Add:</span>
+          <button class="seed-btn" onclick="quickFill('Alan Kay', 'Object-Oriented Pioneer', 'alan@xeroxparc.com')">+ Alan Kay</button>
+          <button class="seed-btn" onclick="quickFill('Barbara Liskov', 'Turing Award Winner', 'barbara@mit.edu')">+ Barbara Liskov</button>
+          <button class="seed-btn" onclick="quickFill('Dennis Ritchie', 'Creator of C & Unix', 'dmr@bell-labs.com')">+ Dennis Ritchie</button>
+        </div>
+      </div>
+
+      <!-- Subsystem 2: Live Records Deck -->
+      <div class="card">
+        <h2>
+          <span>Persisted People in SQLite</span>
+          <span class="sub-tag" id="queryStatus">Loading...</span>
+        </h2>
+
+        <div class="search-bar">
+          <input type="text" id="searchInput" placeholder="Filter by name, role, or email..." oninput="handleSearch(this.value)" />
+        </div>
+
+        <div class="records-deck" id="recordsDeck">
+          <div class="empty-state">Connecting to FoxVC SQLite Database...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Architecture Inspection Deck -->
+    <div class="arch-card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <h3 style="font-size: 16px; color: #f0f4fc;">🔬 FoxVC Architectural Composition Source</h3>
+        <span style="font-size: 12px; color: #94a3b8;">Uniting Structure, Skin, Logic & Native Database</span>
+      </div>
+
+      <div class="arch-tabs">
+        <button class="tab-btn active" onclick="loadTab('fweb', this)">📄 people.fweb (Structure)</button>
+        <button class="tab-btn" onclick="loadTab('fskin', this)">🎨 people.fskin (Skin)</button>
+        <button class="tab-btn" onclick="loadTab('flogic', this)">⚡ people.flogic (Logic)</button>
+        <button class="tab-btn" onclick="loadTab('database', this)">🗄️ database.fox (SQLite Engine)</button>
+      </div>
+
+      <pre class="code-viewer" id="codeViewer">Loading architecture source...</pre>
+    </div>
+
+    <footer>
+      Crafted with FoxVC Language v2.0.0 &bull; Embedded Relational SQLite &bull; Nexus Systems
+    </footer>
+  </div>
+
+  <script>
+    let allPeople = [];
+
+    // Form Quick Seed Fill
+    function quickFill(name, role, email) {
+      document.getElementById('nameInput').value = name;
+      document.getElementById('roleInput').value = role;
+      document.getElementById('emailInput').value = email;
+      document.getElementById('nameInput').focus();
+    }
+
+    function showToast(msg, isSuccess = true) {
+      const toast = document.getElementById('toastMessage');
+      toast.className = 'toast ' + (isSuccess ? 'success' : 'error');
+      toast.innerText = msg;
+      setTimeout(() => { toast.style.display = 'none'; }, 4000);
+    }
+
+    // Load People from FoxVC SQLite API
+    async function loadPeople() {
+      try {
+        const res = await fetch('/api/people');
+        if (!res.ok) throw new Error('API returned status ' + res.status);
+        allPeople = await res.json();
+        renderPeople(allPeople);
+        updateBadges(allPeople.length);
+        document.getElementById('queryStatus').innerText = `${allPeople.length} Records`;
+      } catch (e) {
+        document.getElementById('recordsDeck').innerHTML = `<div class="empty-state" style="color:#ef4444;">Error fetching from FoxVC SQLite: ${e.message}</div>`;
+      }
+    }
+
+    function updateBadges(count) {
+      document.getElementById('badgeCount').innerText = `● ${count} People Persisted`;
+    }
+
+    function renderPeople(people) {
+      const container = document.getElementById('recordsDeck');
+      if (!people || people.length === 0) {
+        container.innerHTML = '<div class="empty-state">No people registered yet. Use the form on the left to add one!</div>';
+        return;
+      }
+
+      container.innerHTML = people.map(p => {
+        const initials = p.name ? p.name.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase() : '?';
+        const dateStr = p.created_at ? new Date(p.created_at * 1000).toLocaleString() : 'Now';
+        return `
+          <div class="person-row" id="row-${p.id}">
+            <div class="person-left">
+              <div class="avatar">${initials}</div>
+              <div class="person-info">
+                <h3>
+                  <span>${escapeHtml(p.name)}</span>
+                  <span class="role-badge">${escapeHtml(p.role || 'Member')}</span>
+                </h3>
+                <p>📧 ${escapeHtml(p.email || 'No email provided')}</p>
+                <div class="meta">ID: <code>${p.id ? p.id.substring(0, 8) : ''}...</code> &bull; Saved: ${dateStr}</div>
+              </div>
+            </div>
+            <div>
+              <button class="btn-danger" title="Delete from SQLite database" onclick="deletePerson('${p.id}', '${escapeHtml(p.name)}')">Delete</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str).replace(/[&<>"']/g, function(m) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
+      });
+    }
+
+    // Submit New Person
+    async function handleFormSubmit(e) {
+      e.preventDefault();
+      const name = document.getElementById('nameInput').value.trim();
+      const role = document.getElementById('roleInput').value.trim();
+      const email = document.getElementById('emailInput').value.trim();
+
+      if (!name) {
+        showToast('Name is required', false);
+        return;
+      }
+
+      const submitBtn = document.getElementById('submitBtn');
+      submitBtn.disabled = true;
+      submitBtn.innerText = 'Persisting...';
+
+      try {
+        const res = await fetch('/api/people', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, role, email })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          showToast(`✓ "${name}" successfully saved to SQLite database!`);
+          document.getElementById('personForm').reset();
+          loadPeople();
+        } else {
+          showToast(`Failed: ${data.error || 'Unknown error'}`, false);
+        }
+      } catch (err) {
+        showToast(`Request failed: ${err.message}`, false);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<span>💾 Save to FoxVC Database</span>';
+      }
+    }
+
+    // Delete Person
+    async function deletePerson(id, name) {
+      if (!confirm(`Delete "${name}" from the FoxVC SQLite database?`)) return;
+
+      try {
+        const res = await fetch('/api/people/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          showToast(`✓ Deleted "${name}" from SQLite.`);
+          loadPeople();
+        } else {
+          showToast(`Delete failed: ${data.error}`, false);
+        }
+      } catch (err) {
+        showToast(`Delete error: ${err.message}`, false);
+      }
+    }
+
+    // Search / Filter
+    function handleSearch(q) {
+      const term = q.trim().toLowerCase();
+      if (!term) {
+        renderPeople(allPeople);
+        return;
+      }
+      const filtered = allPeople.filter(p => {
+        const n = (p.name || '').toLowerCase();
+        const r = (p.role || '').toLowerCase();
+        const e = (p.email || '').toLowerCase();
+        return n.includes(term) || r.includes(term) || e.includes(term);
+      });
+      renderPeople(filtered);
+    }
+
+    // Code Architecture Tabs
+    async function loadTab(type, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      const viewer = document.getElementById('codeViewer');
+      viewer.innerText = 'Loading ' + type + '...';
+
+      try {
+        const res = await fetch('/source/' + type);
+        const text = await res.text();
+        viewer.innerText = text;
+      } catch (err) {
+        viewer.innerText = 'Error loading source: ' + err.message;
+      }
+    }
+
+    // Initial Load
+    loadPeople();
+    loadTab('fweb', document.querySelector('.tab-btn.active'));
+  </script>
+</body>
+</html>

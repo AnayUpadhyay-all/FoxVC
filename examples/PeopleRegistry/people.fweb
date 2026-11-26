@@ -1,0 +1,105 @@
+# ==============================================================================
+# FoxVC People Registry Semantic Document (people.fweb)
+# Multi-file composition uniting structure, appearance, and reactive logic
+# ==============================================================================
+
+use "people.fskin"
+use "people.flogic"
+
+# 1. Main Document Page
+app = element "page"
+set app "title" "FoxVC People Registry & Database"
+apply app PageTheme
+
+# 2. Operations Header
+hdr = element "header"
+apply hdr HeaderCard
+
+title = element "heading" "🦊 FoxVC People Registry"
+set title "color" "#FF7A00"
+set title "size" 28
+add hdr title
+
+status_badge = element "badge" "● SQLite Relational Engine Active"
+set status_badge "name" "status_badge"
+set status_badge "background" "#1A2336"
+set status_badge "color" "#34D399"
+set status_badge "padding" 8
+set status_badge "radius" 6
+add hdr status_badge
+
+add app hdr
+
+# 3. Responsive Subsystem Deck
+deck = element "container"
+set deck "id" "deck"
+apply deck RegistryGrid
+
+# Subsystem 1: Registration Terminal (Add Person)
+entry_card = element "card"
+apply entry_card TerminalCard
+apply entry_card TerminalCardHover
+
+entry_title = element "heading2" "Register New Person"
+set entry_title "color" "#FFA94D"
+set entry_title "size" 18
+
+name_input = element "input"
+set name_input "name" "person_name"
+set name_input "placeholder" "Full Name (e.g. Margaret Hamilton)..."
+apply name_input TelemetryInput
+apply name_input TelemetryInputFocus
+
+role_input = element "input"
+set role_input "name" "person_role"
+set role_input "placeholder" "Role / Designation (e.g. Apollo Software Lead)..."
+apply role_input TelemetryInput
+apply role_input TelemetryInputFocus
+
+email_input = element "input"
+set email_input "name" "person_email"
+set email_input "placeholder" "Email Address (e.g. margaret@nasa.gov)..."
+apply email_input TelemetryInput
+apply email_input TelemetryInputFocus
+
+submit_btn = element "button" "Store in FoxVC Database"
+apply submit_btn ActionButton
+apply submit_btn ActionButtonHover
+bind submit_btn "activate" "people_list" "action" "AddPerson"
+
+add entry_card entry_title
+add entry_card name_input
+add entry_card role_input
+add entry_card email_input
+add entry_card submit_btn
+add deck entry_card
+
+# Subsystem 2: Live Records Deck
+records_card = element "card"
+apply records_card TerminalCard
+apply records_card TerminalCardHover
+
+records_title = element "heading2" "Persisted Records in FoxVC SQLite"
+set records_title "color" "#FFA94D"
+set records_title "size" 18
+
+search_input = element "input"
+set search_input "name" "search_input"
+set search_input "placeholder" "Search by name or role..."
+apply search_input TelemetryInput
+apply search_input TelemetryInputFocus
+bind search_input "input" "people_list" "action" "FilterPeople"
+
+records_feed = element "container"
+set records_feed "id" "people_list"
+apply records_feed FeedContainer
+
+add records_card records_title
+add records_card search_input
+add records_card records_feed
+add deck records_card
+
+add app deck
+
+# 4. Mount Application directly into FoxVC Web Runtime
+mount app
