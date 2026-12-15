@@ -281,4 +281,7 @@ int  fox_transpile_to_c(const char* source, char* out_c_buf, size_t max_out_len,
 char* fox_resolve_modules(const char* entry_path, const char* source, char* err_buf, size_t err_buf_size);
 int   fox_mit_main(int argc, char** argv);
 
+/* Language Server Protocol (fox_lsp.c) */
+int   fox_lsp_main(int argc, char** argv);
+
 #endif /* FOX_CORE_H */

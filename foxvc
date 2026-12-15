@@ -27,6 +27,7 @@ if [ ! -x "$BIN" ]; then
         "$SCRIPT_DIR/engine/foxvm.c" \
         "$SCRIPT_DIR/engine/fox_pkg.c" \
         "$SCRIPT_DIR/engine/fox_conc.c" \
+        "$SCRIPT_DIR/engine/fox_lsp.c" \
         "$SCRIPT_DIR/engine/foxvc_cli.c" \
         -o "$BIN" -lm -lpthread
 fi

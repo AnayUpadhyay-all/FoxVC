@@ -285,6 +285,7 @@ static void print_help(const char* prog) {
     printf("  %s emit-c <script.fox>           Display generated native C99 source\n", prog);
     printf("  %s test [file_or_dir]            Run automated FoxVC test suites\n", prog);
     printf("  %s lint [file_or_dir]            Run static syntax & safety checks\n", prog);
+    printf("  %s lsp                           Start Language Server Protocol daemon\n", prog);
     printf("  %s mit <init|install|remove|list> Package manager (or run `mit`)\n", prog);
     printf("  %s --version                     Show version and runtime info\n", prog);
 }
@@ -308,6 +309,10 @@ int main(int argc, char** argv) {
 
     if (strcmp(argv[1], "mit") == 0) {
         return fox_mit_main(argc - 1, argv + 1);
+    }
+
+    if (strcmp(argv[1], "lsp") == 0) {
+        return fox_lsp_main(argc - 1, argv + 1);
     }
 
     if (strcmp(argv[1], "-v") == 0 || strcmp(argv[1], "--version") == 0) {

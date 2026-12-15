@@ -2,8 +2,13 @@
   "name": "foxvc",
   "displayName": "FoxVC Language Support",
   "description": "Rich syntax highlighting, Language Server Protocol diagnostics, and compiler tools for the FoxVC programming language.",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "publisher": "anayupadhyay",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AnayUpadhyay-all/FoxVC.git"
+  },
   "icon": "icon.png",
   "engines": {
     "vscode": "^1.75.0"
@@ -22,7 +27,9 @@
   ],
   "activationEvents": [
     "onLanguage:foxvc",
+    "onDebugResolve:foxvc",
     "onCommand:foxvc.run",
+    "onCommand:foxvc.debug",
     "onCommand:foxvc.build",
     "onCommand:foxvc.format",
     "onCommand:foxvc.lint",
@@ -58,6 +65,12 @@
         "icon": "$(play)"
       },
       {
+        "command": "foxvc.debug",
+        "title": "Debug FoxVC File",
+        "category": "FoxVC",
+        "icon": "$(debug-alt)"
+      },
+      {
         "command": "foxvc.build",
         "title": "Build Native Binary",
         "category": "FoxVC"
@@ -88,7 +101,12 @@
         {
           "command": "foxvc.run",
           "when": "resourceExtname == .fox",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "foxvc.debug",
+          "when": "resourceExtname == .fox",
+          "group": "navigation@2"
         }
       ],
       "editor/context": [
@@ -140,6 +158,39 @@
           "group": "foxvc@4"
         }
       ]
-    }
+    },
+    "debuggers": [
+      {
+        "type": "foxvc",
+        "label": "FoxVC Debugger",
+        "languages": ["foxvc"],
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "Path to .fox script to debug",
+                "default": "${file}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause on first executable line",
+                "default": true
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "foxvc",
+            "request": "launch",
+            "name": "Debug FoxVC File",
+            "program": "${file}",
+            "stopOnEntry": true
+          }
+        ]
+      }
+    ]
   }
 }
