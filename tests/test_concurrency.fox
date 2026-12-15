@@ -1,0 +1,53 @@
+# ============================================================================
+# FoxVC True OS-Thread Concurrency & Channel Message-Passing Test Suite
+# ============================================================================
+
+act worker_square(n: int) -> int
+    nums = [n, n + 1]
+    p = pack { val: nums[0] * nums[0] }
+    emit p.val
+
+act producer(ch: int, start: int, count: int) -> int
+    cycle i in count
+        chanSend(ch, start + i)
+    emit count
+
+act sleeper(ms: int) -> int
+    sleepMs(ms)
+    emit 1
+
+act test_spawn_and_await()
+    t1 = spawn(worker_square, 6)
+    t2 = spawn(worker_square, 9)
+    t3 = spawn(worker_square, 12)
+    r1 = await(t1)
+    r2 = join(t2)
+    r3 = await(t3)
+    guard r1 == 36
+    guard r2 == 81
+    guard r3 == 144
+
+act test_channels()
+    ch = chanNew(4)
+    p1 = spawn(producer, ch, 1, 5)
+    p2 = spawn(producer, ch, 100, 5)
+    sum = 0
+    cycle i in 10
+        sum += chanRecv(ch)
+    await(p1)
+    await(p2)
+    guard chanLen(ch) == 0
+    guard sum == 525
+    chanClose(ch)
+    guard chanSend(ch, 999) == 0
+
+act test_parallel_timing()
+    t0 = time()
+    a = spawn(sleeper, 80)
+    b = spawn(sleeper, 80)
+    c = spawn(sleeper, 80)
+    d = spawn(sleeper, 80)
+    total = await(a) + await(b) + await(c) + await(d)
+    elapsed = time() - t0
+    guard total == 4
+    guard elapsed < 0.28

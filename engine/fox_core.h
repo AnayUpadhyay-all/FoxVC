@@ -264,8 +264,15 @@ int  fox_compile_source(const char* source, FoxCompilerContext* ctx, char* err_b
 
 /* VM Runner */
 double run_bytecode(int* inst, int inst_len, double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len);
+double fox_vm_run_func(int* inst, int inst_len, double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len, int entry_ip, const double* args, int argc);
+void   fox_vm_init_thread(void);
+void   fox_vm_free_thread(void);
 void   reset_memory_arena(void);
 int    fox_vm_last_error(void);
+
+/* Concurrency & Channels (fox_conc.c) */
+void   fox_conc_set_program(const int* inst, int inst_len, const double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len, const FoxFuncDef* funcs, int func_count);
+int    fox_conc_dispatch(const char* name, const double* args, int argc, double* out_val);
 
 /* Direct C Transpiler / Codegen */
 int  fox_transpile_to_c(const char* source, char* out_c_buf, size_t max_out_len, char* err_buf, size_t err_buf_size);

@@ -486,6 +486,20 @@ static int parse_primary(FoxLexer* lex, FoxCompilerContext* ctx) {
             return parse_postfix(lex, ctx, emit_user_or_bind_call(ctx, name, arg_regs, argc));
         }
 
+        /* First-class function reference (for spawn(fn, arg...)) */
+        {
+            int fn_idx = find_function(ctx, name);
+            if (fn_idx >= 0) {
+                int r = alloc_reg(ctx);
+                int c = add_num_const(ctx, (double)fn_idx);
+                emit_op(ctx, OP_LOAD_CONST);
+                emit_op(ctx, r);
+                emit_op(ctx, c);
+                ctx->reg_types[r] = FOX_TYPE_INT;
+                return r;
+            }
+        }
+
         /* Variable read */
         int r = alloc_reg(ctx);
         int v = get_var_index(ctx, name);

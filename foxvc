@@ -20,14 +20,15 @@ if [ ! -x "$BIN" ]; then
             exit 1
         fi
     fi
-    $CC -O3 -I"$SCRIPT_DIR/engine" \
+    $CC -O3 -I"$SCRIPT_DIR/engine" -DFOX_ENABLE_CONCURRENCY \
         "$SCRIPT_DIR/engine/fox_lexer.c" \
         "$SCRIPT_DIR/engine/fox_parser.c" \
         "$SCRIPT_DIR/engine/fox_codegen.c" \
         "$SCRIPT_DIR/engine/foxvm.c" \
         "$SCRIPT_DIR/engine/fox_pkg.c" \
+        "$SCRIPT_DIR/engine/fox_conc.c" \
         "$SCRIPT_DIR/engine/foxvc_cli.c" \
-        -o "$BIN" -lm
+        -o "$BIN" -lm -lpthread
 fi
 
 exec "$BIN" "$@"

@@ -81,6 +81,10 @@ static int run_compiled_source(const char* source) {
     const char* str_ptrs[FOX_MAX_CONSTS];
     for (int i = 0; i < ctx.str_consts_len; i++) str_ptrs[i] = ctx.str_consts[i];
 
+#ifdef FOX_ENABLE_CONCURRENCY
+    fox_conc_set_program(ctx.inst, ctx.inst_len, ctx.num_consts, ctx.num_consts_len,
+                         str_ptrs, ctx.str_consts_len, ctx.funcs, ctx.func_count);
+#endif
     run_bytecode(ctx.inst, ctx.inst_len, ctx.num_consts, ctx.num_consts_len, str_ptrs, ctx.str_consts_len);
     return fox_vm_last_error() ? 1 : 0;
 }

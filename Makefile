@@ -4,10 +4,10 @@
 # ============================================================================
 
 CC ?= gcc
-CFLAGS ?= -O3 -Wall -Wextra -Werror -Iengine
-LDFLAGS ?= -lm
+CFLAGS ?= -O3 -Wall -Wextra -Werror -Iengine -DFOX_ENABLE_CONCURRENCY
+LDFLAGS ?= -lm -lpthread
 
-SRC = engine/fox_lexer.c engine/fox_parser.c engine/fox_codegen.c engine/foxvm.c engine/fox_pkg.c engine/foxvc_cli.c
+SRC = engine/fox_lexer.c engine/fox_parser.c engine/fox_codegen.c engine/foxvm.c engine/fox_pkg.c engine/fox_conc.c engine/foxvc_cli.c
 HEADERS = engine/fox_core.h
 BIN = bin/foxvc
 

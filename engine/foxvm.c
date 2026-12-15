@@ -46,16 +46,24 @@ typedef struct {
     double* field_vals;
 } FoxObject;
 
-// Dynamic Pack and Object Tables (Starting with static fast-path buffers)
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define FOX_TLS _Thread_local
+#elif defined(__GNUC__) || defined(__clang__)
+#define FOX_TLS __thread
+#else
+#define FOX_TLS
+#endif
+
+// Dynamic Pack and Object Tables (Starting with static fast-path buffers on main thread)
 static FoxPack heap_packs_static[INITIAL_PACK_CAPACITY];
-static FoxPack* heap_packs = heap_packs_static;
-static int pack_capacity = INITIAL_PACK_CAPACITY;
-static int pack_count = 0;
+static FOX_TLS FoxPack* heap_packs = heap_packs_static;
+static FOX_TLS int pack_capacity = INITIAL_PACK_CAPACITY;
+static FOX_TLS int pack_count = 0;
 
 static FoxObject heap_objects_static[INITIAL_PACK_CAPACITY];
-static FoxObject* heap_objects = heap_objects_static;
-static int object_capacity = INITIAL_PACK_CAPACITY;
-static int object_count = 0;
+static FOX_TLS FoxObject* heap_objects = heap_objects_static;
+static FOX_TLS int object_capacity = INITIAL_PACK_CAPACITY;
+static FOX_TLS int object_count = 0;
 
 // Tiered Arena Blocks
 typedef struct ArenaBlock {
@@ -72,17 +80,31 @@ static char g_standby_arena[STANDBY_ARENA_SIZE];
 static ArenaBlock g_primary_block = { g_primary_arena, PRIMARY_ARENA_SIZE, 0, 0, NULL };
 static ArenaBlock g_standby_block = { g_standby_arena, STANDBY_ARENA_SIZE, 0, 0, NULL };
 
-static ArenaBlock* g_current_block = &g_primary_block;
-static ArenaBlock* g_dynamic_chain = NULL;
-static size_t g_total_arena_allocated = 0;
-static int g_standby_used = 0;
-static int g_vm_last_error = 0;
+static FOX_TLS ArenaBlock* g_current_block = &g_primary_block;
+static FOX_TLS ArenaBlock* g_dynamic_chain = NULL;
+static FOX_TLS size_t g_total_arena_allocated = 0;
+static FOX_TLS int g_standby_used = 0;
+static FOX_TLS int g_vm_last_error = 0;
+static FOX_TLS int g_is_worker_thread = 0;
 
 int fox_vm_last_error(void) {
     return g_vm_last_error;
 }
 
 static void reset_pack_tables(void) {
+    if (g_is_worker_thread) {
+        if (heap_packs && heap_packs != heap_packs_static) free(heap_packs);
+        heap_packs = (FoxPack*)calloc(INITIAL_PACK_CAPACITY, sizeof(FoxPack));
+        pack_capacity = INITIAL_PACK_CAPACITY;
+        pack_count = 0;
+
+        if (heap_objects && heap_objects != heap_objects_static) free(heap_objects);
+        heap_objects = (FoxObject*)calloc(INITIAL_PACK_CAPACITY, sizeof(FoxObject));
+        object_capacity = INITIAL_PACK_CAPACITY;
+        object_count = 0;
+        return;
+    }
+
     if (heap_packs != heap_packs_static) {
         free(heap_packs);
         heap_packs = heap_packs_static;
@@ -110,13 +132,69 @@ void reset_memory_arena(void) {
     }
     g_dynamic_chain = NULL;
 
-    g_primary_block.offset = 0;
-    g_standby_block.offset = 0;
-    g_current_block = &g_primary_block;
-    g_standby_used = 0;
+    if (g_is_worker_thread) {
+        ArenaBlock* wb = (ArenaBlock*)malloc(sizeof(ArenaBlock));
+        if (wb) {
+            wb->capacity = 256 * 1024;
+            wb->data = (char*)malloc(wb->capacity);
+            wb->offset = 0;
+            wb->is_dynamic = 1;
+            wb->next = NULL;
+            g_dynamic_chain = wb;
+            g_current_block = wb;
+        }
+        g_standby_used = 1;
+    } else {
+        g_primary_block.offset = 0;
+        g_standby_block.offset = 0;
+        g_current_block = &g_primary_block;
+        g_standby_used = 0;
+    }
     g_total_arena_allocated = 0;
 
     reset_pack_tables();
+}
+
+static FoxFrame call_stack_main[FOX_MAX_CALL_STACK];
+static FoxTrapFrame trap_stack_main[FOX_MAX_TRAPS];
+static FOX_TLS FoxFrame* call_stack = call_stack_main;
+static FOX_TLS FoxTrapFrame* trap_stack = trap_stack_main;
+static FOX_TLS int call_stack_cap = FOX_MAX_CALL_STACK;
+
+void fox_vm_init_thread(void) {
+    g_is_worker_thread = 1;
+    heap_packs = NULL;
+    heap_objects = NULL;
+    g_dynamic_chain = NULL;
+    g_current_block = NULL;
+    g_vm_last_error = 0;
+    call_stack_cap = 512;
+    call_stack = (FoxFrame*)calloc((size_t)call_stack_cap, sizeof(FoxFrame));
+    trap_stack = (FoxTrapFrame*)calloc(FOX_MAX_TRAPS, sizeof(FoxTrapFrame));
+    reset_memory_arena();
+}
+
+void fox_vm_free_thread(void) {
+    if (!g_is_worker_thread) return;
+    ArenaBlock* curr = g_dynamic_chain;
+    while (curr) {
+        ArenaBlock* next = curr->next;
+        if (curr->data) free(curr->data);
+        free(curr);
+        curr = next;
+    }
+    g_dynamic_chain = NULL;
+    g_current_block = NULL;
+    if (heap_packs && heap_packs != heap_packs_static) free(heap_packs);
+    if (heap_objects && heap_objects != heap_objects_static) free(heap_objects);
+    if (call_stack && call_stack != call_stack_main) free(call_stack);
+    if (trap_stack && trap_stack != trap_stack_main) free(trap_stack);
+    heap_packs = NULL;
+    heap_objects = NULL;
+    call_stack = call_stack_main;
+    trap_stack = trap_stack_main;
+    call_stack_cap = FOX_MAX_CALL_STACK;
+    g_is_worker_thread = 0;
 }
 
 static void* arena_alloc_slow(size_t aligned_size) {
@@ -284,6 +362,14 @@ static double dispatch_native(const char* name, double* args, int argc) {
         if (hi <= lo) return (double)lo;
         return (double)(lo + (rand() % (hi - lo + 1)));
     }
+#ifdef FOX_ENABLE_CONCURRENCY
+    {
+        double conc_res = 0.0;
+        if (fox_conc_dispatch(name, args, argc, &conc_res)) {
+            return conc_res;
+        }
+    }
+#endif
 #ifdef FOX_ENABLE_RAYLIB
     if (strcmp(name, "win_open") == 0 || strcmp(name, "openWindow") == 0) {
         int w = (argc > 0) ? (int)args[0] : 800;
@@ -359,10 +445,9 @@ static double dispatch_native(const char* name, double* args, int argc) {
 #define GET_REG(r) (VALID_REG(r) ? regs[(r)] : 0.0)
 #define SET_REG(r, val) do { if (VALID_REG(r)) regs[(r)] = (val); } while (0)
 
-static FoxFrame call_stack[FOX_MAX_CALL_STACK];
-static FoxTrapFrame trap_stack[FOX_MAX_TRAPS];
+/* call_stack & trap_stack moved to top for thread init */
 
-double run_bytecode(int* inst, int inst_len, double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len) {
+static double run_bytecode_internal(int* inst, int inst_len, double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len, int entry_ip, const double* init_args, int init_argc) {
     reset_memory_arena();
     g_vm_last_error = 0;
 
@@ -370,7 +455,16 @@ double run_bytecode(int* inst, int inst_len, double* num_consts, int num_consts_
     double vars[FOX_MAX_VARS] = {0.0};
     int call_sp = 0;
     int trap_sp = 0;
-    int ip = 0;
+    int ip = entry_ip;
+
+    if (entry_ip > 0) {
+        for (int i = 0; i < init_argc && i < FOX_MAX_PARAMS; i++) {
+            regs[i] = init_args[i];
+        }
+        call_stack[0].return_ip = inst_len;
+        call_stack[0].target_reg = 0;
+        call_sp = 1;
+    }
 
     while (ip < inst_len) {
         int op = inst[ip++];
@@ -878,4 +972,12 @@ double run_bytecode(int* inst, int inst_len, double* num_consts, int num_consts_
         reset_memory_arena();
         return ret;
     }
+}
+
+double run_bytecode(int* inst, int inst_len, double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len) {
+    return run_bytecode_internal(inst, inst_len, num_consts, num_consts_len, str_consts, str_consts_len, 0, NULL, 0);
+}
+
+double fox_vm_run_func(int* inst, int inst_len, double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len, int entry_ip, const double* args, int argc) {
+    return run_bytecode_internal(inst, inst_len, num_consts, num_consts_len, str_consts, str_consts_len, entry_ip, args, argc);
 }
