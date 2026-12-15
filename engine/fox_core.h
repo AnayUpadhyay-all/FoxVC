@@ -16,7 +16,6 @@
 #include <stdarg.h>
 
 #define FOXVC_VERSION_STRING "0.7.1-Titan"
-#define FOX_BYTECODE_ABI     2
 
 /* Unified Memory and Buffer Dimensions (Shared by Compiler and VM) */
 #define FOX_MAX_REGS         256
@@ -183,23 +182,27 @@ typedef enum {
 #undef FOX_ENUM_ENTRY
 } FoxOpcode;
 
-static inline const char* fox_opcode_name(int op) {
-    switch (op) {
-#define FOX_NAME_CASE(name, val) case name: return #name;
-        FOX_OPCODE_LIST(FOX_NAME_CASE)
-#undef FOX_NAME_CASE
-        default: return "OP_UNKNOWN";
-    }
-}
-
 /* ============================================================================
  * Compiler Context (Bytecode & Symbol Pool)
  * ============================================================================ */
+typedef enum {
+    FOX_TYPE_ANY = 0,
+    FOX_TYPE_INT,
+    FOX_TYPE_NUM,
+    FOX_TYPE_STR,
+    FOX_TYPE_BOOL,
+    FOX_TYPE_LIST,
+    FOX_TYPE_PACK,
+    FOX_TYPE_VOID
+} FoxType;
+
 typedef struct {
     char name[FOX_MAX_IDENT_LEN];
     int addr;
     int param_count;
     char params[FOX_MAX_PARAMS][FOX_MAX_IDENT_LEN];
+    FoxType param_types[FOX_MAX_PARAMS];
+    FoxType return_type;
 } FoxFuncDef;
 
 typedef struct {
@@ -230,6 +233,11 @@ typedef struct {
     int next_reg;
     int reg_str_idx[FOX_MAX_REGS];
     int var_str_idx[FOX_MAX_VARS];
+    FoxType reg_types[FOX_MAX_REGS];
+    FoxType var_types[FOX_MAX_VARS];
+    FoxType current_fn_ret_type;
+    int has_type_error;
+    char type_err_msg[256];
 
     /* Loop control backpatch stacks */
     int loop_break_targets[64][32];
@@ -239,8 +247,6 @@ typedef struct {
     int loop_continue_addr[64];
     int loop_depth;
     int in_func;
-    int had_error;
-    char error_msg[256];
 } FoxCompilerContext;
 
 /* ============================================================================
@@ -263,5 +269,9 @@ int    fox_vm_last_error(void);
 
 /* Direct C Transpiler / Codegen */
 int  fox_transpile_to_c(const char* source, char* out_c_buf, size_t max_out_len, char* err_buf, size_t err_buf_size);
+
+/* Multi-File Module Resolver (fuse) & `mit` Package Manager */
+char* fox_resolve_modules(const char* entry_path, const char* source, char* err_buf, size_t err_buf_size);
+int   fox_mit_main(int argc, char** argv);
 
 #endif /* FOX_CORE_H */

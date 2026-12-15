@@ -60,7 +60,60 @@ static int alloc_reg(FoxCompilerContext* ctx) {
         ctx->next_reg = FOX_MAX_PARAMS;
     }
     ctx->reg_str_idx[r] = -1;
+    ctx->reg_types[r] = FOX_TYPE_ANY;
     return r;
+}
+
+static const char* fox_type_name(FoxType t) {
+    switch (t) {
+        case FOX_TYPE_INT:  return "int";
+        case FOX_TYPE_NUM:  return "num";
+        case FOX_TYPE_STR:  return "str";
+        case FOX_TYPE_BOOL: return "bool";
+        case FOX_TYPE_LIST: return "list";
+        case FOX_TYPE_PACK: return "pack";
+        case FOX_TYPE_VOID: return "void";
+        default:            return "any";
+    }
+}
+
+static FoxType parse_type_token(FoxLexer* lex) {
+    FoxType t = FOX_TYPE_ANY;
+    if (lex->cur.type == TOK_KW_PACK) {
+        t = FOX_TYPE_PACK;
+        fox_lex_advance(lex);
+        return t;
+    }
+    if (lex->cur.type == TOK_KW_BLANK) {
+        t = FOX_TYPE_VOID;
+        fox_lex_advance(lex);
+        return t;
+    }
+    if (lex->cur.type == TOK_IDENT) {
+        if (strcmp(lex->cur.text, "int") == 0) t = FOX_TYPE_INT;
+        else if (strcmp(lex->cur.text, "num") == 0 || strcmp(lex->cur.text, "float") == 0) t = FOX_TYPE_NUM;
+        else if (strcmp(lex->cur.text, "str") == 0) t = FOX_TYPE_STR;
+        else if (strcmp(lex->cur.text, "bool") == 0) t = FOX_TYPE_BOOL;
+        else if (strcmp(lex->cur.text, "list") == 0) t = FOX_TYPE_LIST;
+        else if (strcmp(lex->cur.text, "void") == 0) t = FOX_TYPE_VOID;
+        else if (strcmp(lex->cur.text, "any") == 0) t = FOX_TYPE_ANY;
+        fox_lex_advance(lex);
+    }
+    return t;
+}
+
+static int fox_types_compatible(FoxType expected, FoxType actual) {
+    if (expected == FOX_TYPE_ANY || actual == FOX_TYPE_ANY) return 1;
+    if (expected == FOX_TYPE_NUM && actual == FOX_TYPE_INT) return 1;
+    return expected == actual;
+}
+
+static void record_type_error(FoxCompilerContext* ctx, int line, const char* what, FoxType expected, FoxType actual) {
+    if (ctx->has_type_error) return;
+    ctx->has_type_error = 1;
+    snprintf(ctx->type_err_msg, sizeof(ctx->type_err_msg),
+             "Type Error (line %d): %s expected '%s', got '%s'",
+             line, what, fox_type_name(expected), fox_type_name(actual));
 }
 
 void fox_compiler_init(FoxCompilerContext* ctx) {
@@ -125,6 +178,7 @@ static int parse_pack_object(FoxLexer* lex, FoxCompilerContext* ctx) {
         emit_op(ctx, key_idxs[i]);
         emit_op(ctx, val_regs[i]);
     }
+    ctx->reg_types[r] = FOX_TYPE_PACK;
     return r;
 }
 
@@ -171,6 +225,63 @@ static int parse_list_literal(FoxLexer* lex, FoxCompilerContext* ctx) {
     for (int i = 0; i < elem_count; i++) {
         emit_op(ctx, elem_regs[i]);
     }
+    ctx->reg_types[r] = FOX_TYPE_LIST;
+    return r;
+}
+
+/* Shared call argument parser: consumes '(' ... ')' and returns argc */
+static int parse_call_args(FoxLexer* lex, FoxCompilerContext* ctx, int* arg_regs) {
+    if (lex->cur.type == TOK_LPAREN) fox_lex_advance(lex);
+    int argc = 0;
+    while (lex->cur.type != TOK_RPAREN && lex->cur.type != TOK_EOF) {
+        while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
+        if (lex->cur.type == TOK_RPAREN) break;
+        int prev_pos = lex->pos;
+        int ar = parse_expression(lex, ctx);
+        if (argc < FOX_MAX_PARAMS) arg_regs[argc++] = ar;
+        if (lex->cur.type == TOK_COMMA) fox_lex_advance(lex);
+        else if (lex->pos == prev_pos) fox_lex_advance(lex);
+        while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
+    }
+    if (lex->cur.type == TOK_RPAREN) fox_lex_advance(lex);
+    return argc;
+}
+
+/* Shared user-function / forward-call / native-bind call emitter */
+static int emit_user_or_bind_call(FoxCompilerContext* ctx, const char* name, const int* arg_regs, int argc) {
+    int r = alloc_reg(ctx);
+    int fn_idx = find_function(ctx, name);
+    if (fn_idx >= 0) {
+        for (int i = 0; i < argc && i < ctx->funcs[fn_idx].param_count; i++) {
+            FoxType exp_t = ctx->funcs[fn_idx].param_types[i];
+            FoxType act_t = (arg_regs[i] >= 0 && arg_regs[i] < FOX_MAX_REGS) ? ctx->reg_types[arg_regs[i]] : FOX_TYPE_ANY;
+            if (!fox_types_compatible(exp_t, act_t)) {
+                char msg[96];
+                snprintf(msg, sizeof(msg), "argument %d of '%s'", i + 1, name);
+                record_type_error(ctx, 0, msg, exp_t, act_t);
+            }
+        }
+        ctx->reg_types[r] = ctx->funcs[fn_idx].return_type;
+        emit_op(ctx, OP_CALL);
+        emit_op(ctx, ctx->funcs[fn_idx].addr);
+        emit_op(ctx, argc);
+        emit_op(ctx, r);
+    } else {
+        int op_pos = ctx->inst_len;
+        int s_idx = add_str_const(ctx, name);
+        emit_op(ctx, OP_BIND_CALL);
+        int addr_pos = ctx->inst_len;
+        emit_op(ctx, s_idx);
+        emit_op(ctx, argc);
+        emit_op(ctx, r);
+        if (ctx->forward_call_count < FOX_MAX_FUNCS * 4) {
+            int fc = ctx->forward_call_count++;
+            ctx->forward_calls[fc].opcode_pos = op_pos;
+            ctx->forward_calls[fc].addr_pos = addr_pos;
+            fox_copy_str(ctx->forward_calls[fc].name, name, sizeof(ctx->forward_calls[fc].name));
+        }
+    }
+    for (int i = 0; i < argc; i++) emit_op(ctx, arg_regs[i]);
     return r;
 }
 
@@ -190,42 +301,22 @@ static int parse_postfix(FoxLexer* lex, FoxCompilerContext* ctx, int base_reg) {
             cur_reg = dst;
         } else {
             fox_lex_advance(lex);
-            if (lex->cur.type == TOK_IDENT || lex->cur.type == TOK_STRING) {
-                int key_idx = add_str_const(ctx, lex->cur.text);
-                fox_lex_advance(lex);
-                /* Method call syntax obj.method(...) fallback to bind call */
-                if (lex->cur.type == TOK_LPAREN) {
-                    fox_lex_advance(lex);
-                    int arg_regs[FOX_MAX_PARAMS];
-                    int argc = 0;
-                    while (lex->cur.type != TOK_RPAREN && lex->cur.type != TOK_EOF) {
-                        while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-                        if (lex->cur.type == TOK_RPAREN) break;
-                        int prev_pos = lex->pos;
-                        int ar = parse_expression(lex, ctx);
-                        if (argc < FOX_MAX_PARAMS) arg_regs[argc++] = ar;
-                        if (lex->cur.type == TOK_COMMA) fox_lex_advance(lex);
-                        else if (lex->pos == prev_pos) fox_lex_advance(lex);
-                        while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-                    }
-                    if (lex->cur.type == TOK_RPAREN) fox_lex_advance(lex);
-                    int dst = alloc_reg(ctx);
-                    emit_op(ctx, OP_BIND_CALL);
-                    emit_op(ctx, key_idx);
-                    emit_op(ctx, argc);
-                    emit_op(ctx, dst);
-                    for (int i = 0; i < argc; i++) emit_op(ctx, arg_regs[i]);
-                    cur_reg = dst;
-                } else {
-                    int dst = alloc_reg(ctx);
-                    emit_op(ctx, OP_GET_MEMBER);
-                    emit_op(ctx, dst);
-                    emit_op(ctx, cur_reg);
-                    emit_op(ctx, key_idx);
-                    cur_reg = dst;
-                }
+            if (lex->cur.type != TOK_IDENT && lex->cur.type != TOK_STRING) break;
+            int key_idx = add_str_const(ctx, lex->cur.text);
+            fox_lex_advance(lex);
+            if (lex->cur.type == TOK_LPAREN) {
+                int arg_regs[FOX_MAX_PARAMS];
+                int argc = parse_call_args(lex, ctx, arg_regs);
+                int dst = alloc_reg(ctx);
+                emit_op(ctx, OP_BIND_CALL);
+                emit_op(ctx, key_idx); emit_op(ctx, argc); emit_op(ctx, dst);
+                for (int i = 0; i < argc; i++) emit_op(ctx, arg_regs[i]);
+                cur_reg = dst;
             } else {
-                break;
+                int dst = alloc_reg(ctx);
+                emit_op(ctx, OP_GET_MEMBER);
+                emit_op(ctx, dst); emit_op(ctx, cur_reg); emit_op(ctx, key_idx);
+                cur_reg = dst;
             }
         }
     }
@@ -241,6 +332,7 @@ static int parse_primary(FoxLexer* lex, FoxCompilerContext* ctx) {
         emit_op(ctx, OP_LOAD_CONST);
         emit_op(ctx, r);
         emit_op(ctx, c);
+        ctx->reg_types[r] = strchr(lex->cur.text, '.') ? FOX_TYPE_NUM : FOX_TYPE_INT;
         fox_lex_advance(lex);
         return r;
     }
@@ -254,6 +346,7 @@ static int parse_primary(FoxLexer* lex, FoxCompilerContext* ctx) {
         emit_op(ctx, r);
         emit_op(ctx, c);
         ctx->reg_str_idx[r] = s;
+        ctx->reg_types[r] = FOX_TYPE_STR;
         fox_lex_advance(lex);
         return r;
     }
@@ -265,15 +358,18 @@ static int parse_primary(FoxLexer* lex, FoxCompilerContext* ctx) {
         emit_op(ctx, OP_LOAD_CONST);
         emit_op(ctx, r);
         emit_op(ctx, c);
+        ctx->reg_types[r] = FOX_TYPE_BOOL;
         fox_lex_advance(lex);
         return r;
     }
     if (lex->cur.type == TOK_KW_NAY || lex->cur.type == TOK_KW_BLANK) {
+        FoxType bt = (lex->cur.type == TOK_KW_NAY) ? FOX_TYPE_BOOL : FOX_TYPE_ANY;
         int r = alloc_reg(ctx);
         int c = add_num_const(ctx, 0.0);
         emit_op(ctx, OP_LOAD_CONST);
         emit_op(ctx, r);
         emit_op(ctx, c);
+        ctx->reg_types[r] = bt;
         fox_lex_advance(lex);
         return r;
     }
@@ -353,55 +449,23 @@ static int parse_primary(FoxLexer* lex, FoxCompilerContext* ctx) {
 
         /* Function or built-in call */
         if (lex->cur.type == TOK_LPAREN) {
-            fox_lex_advance(lex);
             int arg_regs[FOX_MAX_PARAMS];
-            int argc = 0;
-
-            while (lex->cur.type != TOK_RPAREN && lex->cur.type != TOK_EOF) {
-                while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-                if (lex->cur.type == TOK_RPAREN) break;
-                int prev_pos = lex->pos;
-                int ar = parse_expression(lex, ctx);
-                if (argc < FOX_MAX_PARAMS) arg_regs[argc++] = ar;
-                if (lex->cur.type == TOK_COMMA) fox_lex_advance(lex);
-                else if (lex->pos == prev_pos) fox_lex_advance(lex);
-                while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-            }
-            if (lex->cur.type == TOK_RPAREN) fox_lex_advance(lex);
-
+            int argc = parse_call_args(lex, ctx, arg_regs);
             int r = alloc_reg(ctx);
 
-            /* Built-ins check */
-            if (strcmp(name, "sin") == 0 && argc >= 1) {
-                emit_op(ctx, OP_SIN); emit_op(ctx, r); emit_op(ctx, arg_regs[0]);
-                return r;
-            }
-            if (strcmp(name, "cos") == 0 && argc >= 1) {
-                emit_op(ctx, OP_COS); emit_op(ctx, r); emit_op(ctx, arg_regs[0]);
-                return r;
-            }
-            if (strcmp(name, "sqrt") == 0 && argc >= 1) {
-                emit_op(ctx, OP_SQRT); emit_op(ctx, r); emit_op(ctx, arg_regs[0]);
-                return r;
-            }
-            if (strcmp(name, "abs") == 0 && argc >= 1) {
-                emit_op(ctx, OP_ABS); emit_op(ctx, r); emit_op(ctx, arg_regs[0]);
-                return r;
-            }
-            if (strcmp(name, "floor") == 0 && argc >= 1) {
-                emit_op(ctx, OP_FLOOR); emit_op(ctx, r); emit_op(ctx, arg_regs[0]);
-                return r;
-            }
-            if (strcmp(name, "ceil") == 0 && argc >= 1) {
-                emit_op(ctx, OP_CEIL); emit_op(ctx, r); emit_op(ctx, arg_regs[0]);
-                return r;
+            static const struct { const char* name; int op; } unary_builtins[] = {
+                {"sin", OP_SIN}, {"cos", OP_COS}, {"sqrt", OP_SQRT},
+                {"abs", OP_ABS}, {"floor", OP_FLOOR}, {"ceil", OP_CEIL}, {"len", OP_PACK_LEN}
+            };
+            for (size_t i = 0; i < sizeof(unary_builtins) / sizeof(unary_builtins[0]); i++) {
+                if (strcmp(name, unary_builtins[i].name) == 0 && argc >= 1) {
+                    emit_op(ctx, unary_builtins[i].op); emit_op(ctx, r); emit_op(ctx, arg_regs[0]);
+                    return r;
+                }
             }
             if (strcmp(name, "round") == 0 && argc >= 1) {
-                int digits_r;
-                if (argc >= 2) {
-                    digits_r = arg_regs[1];
-                } else {
-                    digits_r = alloc_reg(ctx);
+                int digits_r = (argc >= 2) ? arg_regs[1] : alloc_reg(ctx);
+                if (argc < 2) {
                     int zc = add_num_const(ctx, 0.0);
                     emit_op(ctx, OP_LOAD_CONST); emit_op(ctx, digits_r); emit_op(ctx, zc);
                 }
@@ -416,46 +480,10 @@ static int parse_primary(FoxLexer* lex, FoxCompilerContext* ctx) {
                 emit_op(ctx, OP_MAX); emit_op(ctx, r); emit_op(ctx, arg_regs[0]); emit_op(ctx, arg_regs[1]);
                 return r;
             }
-            if (strcmp(name, "len") == 0 && argc >= 1) {
-                emit_op(ctx, OP_PACK_LEN); emit_op(ctx, r); emit_op(ctx, arg_regs[0]);
-                return r;
-            }
-            if (strcmp(name, "rnd") == 0) {
-                emit_op(ctx, OP_RND); emit_op(ctx, r);
-                return r;
-            }
-            if (strcmp(name, "time") == 0) {
-                emit_op(ctx, OP_GET_TIME); emit_op(ctx, r);
-                return r;
-            }
+            if (strcmp(name, "rnd") == 0) { emit_op(ctx, OP_RND); emit_op(ctx, r); return r; }
+            if (strcmp(name, "time") == 0) { emit_op(ctx, OP_GET_TIME); emit_op(ctx, r); return r; }
 
-            /* User function call */
-            int fn_idx = find_function(ctx, name);
-            if (fn_idx >= 0) {
-                emit_op(ctx, OP_CALL);
-                emit_op(ctx, ctx->funcs[fn_idx].addr);
-                emit_op(ctx, argc);
-                emit_op(ctx, r);
-                for (int i = 0; i < argc; i++) emit_op(ctx, arg_regs[i]);
-                return parse_postfix(lex, ctx, r);
-            }
-
-            /* Native binding or forward user function call */
-            int op_pos = ctx->inst_len;
-            int s_idx = add_str_const(ctx, name);
-            emit_op(ctx, OP_BIND_CALL);
-            int addr_pos = ctx->inst_len;
-            emit_op(ctx, s_idx);
-            emit_op(ctx, argc);
-            emit_op(ctx, r);
-            for (int i = 0; i < argc; i++) emit_op(ctx, arg_regs[i]);
-            if (ctx->forward_call_count < FOX_MAX_FUNCS * 4) {
-                int fc = ctx->forward_call_count++;
-                ctx->forward_calls[fc].opcode_pos = op_pos;
-                ctx->forward_calls[fc].addr_pos = addr_pos;
-                fox_copy_str(ctx->forward_calls[fc].name, name, sizeof(ctx->forward_calls[fc].name));
-            }
-            return parse_postfix(lex, ctx, r);
+            return parse_postfix(lex, ctx, emit_user_or_bind_call(ctx, name, arg_regs, argc));
         }
 
         /* Variable read */
@@ -466,6 +494,7 @@ static int parse_primary(FoxLexer* lex, FoxCompilerContext* ctx) {
         emit_op(ctx, v);
         if (v >= 0 && v < FOX_MAX_VARS) {
             ctx->reg_str_idx[r] = ctx->var_str_idx[v];
+            ctx->reg_types[r] = ctx->var_types[v];
         }
         return parse_postfix(lex, ctx, r);
     }
@@ -489,6 +518,7 @@ static int parse_unary(FoxLexer* lex, FoxCompilerContext* ctx) {
         int c = add_num_const(ctx, 0.0);
         emit_op(ctx, OP_LOAD_CONST); emit_op(ctx, zero); emit_op(ctx, c);
         emit_op(ctx, OP_SUB); emit_op(ctx, r); emit_op(ctx, zero); emit_op(ctx, rhs);
+        ctx->reg_types[r] = (rhs >= 0 && rhs < FOX_MAX_REGS) ? ctx->reg_types[rhs] : FOX_TYPE_NUM;
         return r;
     }
     if (lex->cur.type == TOK_PLUS) {
@@ -503,26 +533,10 @@ static int parse_unary(FoxLexer* lex, FoxCompilerContext* ctx) {
         int c = add_num_const(ctx, 0.0);
         emit_op(ctx, OP_LOAD_CONST); emit_op(ctx, zero); emit_op(ctx, c);
         emit_op(ctx, OP_CMP_EQ); emit_op(ctx, r); emit_op(ctx, rhs); emit_op(ctx, zero);
+        ctx->reg_types[r] = FOX_TYPE_BOOL;
         return r;
     }
     return parse_primary(lex, ctx);
-}
-
-/* Multiplicative (* / %) */
-static int parse_multiplicative(FoxLexer* lex, FoxCompilerContext* ctx) {
-    int left = parse_unary(lex, ctx);
-    while (lex->cur.type == TOK_STAR || lex->cur.type == TOK_SLASH || lex->cur.type == TOK_PERCENT) {
-        FoxTokenType op = lex->cur.type;
-        fox_lex_advance(lex);
-        int right = parse_unary(lex, ctx);
-        int r = alloc_reg(ctx);
-        if (op == TOK_STAR) emit_op(ctx, OP_MUL);
-        else if (op == TOK_SLASH) emit_op(ctx, OP_DIV);
-        else emit_op(ctx, OP_MOD);
-        emit_op(ctx, r); emit_op(ctx, left); emit_op(ctx, right);
-        left = r;
-    }
-    return left;
 }
 
 static int is_next_token_string(FoxLexer* lex) {
@@ -531,91 +545,58 @@ static int is_next_token_string(FoxLexer* lex) {
     return (lex->src[p] == '"' || lex->src[p] == '\'');
 }
 
-/* Additive (+ -) */
-static int parse_additive(FoxLexer* lex, FoxCompilerContext* ctx) {
-    int left = parse_multiplicative(lex, ctx);
-    while (lex->cur.type == TOK_PLUS || lex->cur.type == TOK_MINUS) {
-        FoxTokenType op = lex->cur.type;
-        if (op == TOK_PLUS) {
-            if ((left >= 0 && left < FOX_MAX_REGS && ctx->reg_str_idx[left] >= 0) ||
-                is_next_token_string(lex)) {
-                break;
-            }
+/* Precedence-climbing binary expression parser (either < also < ==/!= < </> <=/>= < +/- < * / %) */
+static int binop_info(FoxTokenType t, int* out_op) {
+    switch (t) {
+        case TOK_KW_EITHER: *out_op = OP_ADD;    return 1;
+        case TOK_KW_ALSO:   *out_op = OP_MUL;    return 2;
+        case TOK_EQEQ:      *out_op = OP_CMP_EQ; return 3;
+        case TOK_NOTEQ:     *out_op = OP_CMP_NE; return 3;
+        case TOK_LT:        *out_op = OP_CMP_LT; return 4;
+        case TOK_LTEQ:      *out_op = OP_CMP_LE; return 4;
+        case TOK_GT:        *out_op = OP_CMP_GT; return 4;
+        case TOK_GTEQ:      *out_op = OP_CMP_GE; return 4;
+        case TOK_PLUS:      *out_op = OP_ADD;    return 5;
+        case TOK_MINUS:     *out_op = OP_SUB;    return 5;
+        case TOK_STAR:      *out_op = OP_MUL;    return 6;
+        case TOK_SLASH:     *out_op = OP_DIV;    return 6;
+        case TOK_PERCENT:   *out_op = OP_MOD;    return 6;
+        default: return 0;
+    }
+}
+
+static int parse_binary(FoxLexer* lex, FoxCompilerContext* ctx, int min_prec) {
+    int left = parse_unary(lex, ctx);
+    int op_code = 0;
+    int prec;
+    while ((prec = binop_info(lex->cur.type, &op_code)) >= min_prec) {
+        if (lex->cur.type == TOK_PLUS &&
+            ((left >= 0 && left < FOX_MAX_REGS && ctx->reg_str_idx[left] >= 0) ||
+             is_next_token_string(lex))) {
+            break;
         }
+        FoxTokenType op_tok = lex->cur.type;
         fox_lex_advance(lex);
-        int right = parse_multiplicative(lex, ctx);
+        int right = parse_binary(lex, ctx, prec + 1);
         int r = alloc_reg(ctx);
-        if (op == TOK_PLUS) emit_op(ctx, OP_ADD);
-        else emit_op(ctx, OP_SUB);
-        emit_op(ctx, r); emit_op(ctx, left); emit_op(ctx, right);
-        left = r;
-    }
-    return left;
-}
-
-/* Relational (< <= > >=) */
-static int parse_relational(FoxLexer* lex, FoxCompilerContext* ctx) {
-    int left = parse_additive(lex, ctx);
-    while (lex->cur.type == TOK_LT || lex->cur.type == TOK_LTEQ ||
-           lex->cur.type == TOK_GT || lex->cur.type == TOK_GTEQ) {
-        FoxTokenType op = lex->cur.type;
-        fox_lex_advance(lex);
-        int right = parse_additive(lex, ctx);
-        int r = alloc_reg(ctx);
-        if (op == TOK_LT) emit_op(ctx, OP_CMP_LT);
-        else if (op == TOK_LTEQ) emit_op(ctx, OP_CMP_LE);
-        else if (op == TOK_GT) emit_op(ctx, OP_CMP_GT);
-        else emit_op(ctx, OP_CMP_GE);
-        emit_op(ctx, r); emit_op(ctx, left); emit_op(ctx, right);
-        left = r;
-    }
-    return left;
-}
-
-/* Equality (== !=) */
-static int parse_equality(FoxLexer* lex, FoxCompilerContext* ctx) {
-    int left = parse_relational(lex, ctx);
-    while (lex->cur.type == TOK_EQEQ || lex->cur.type == TOK_NOTEQ) {
-        FoxTokenType op = lex->cur.type;
-        fox_lex_advance(lex);
-        int right = parse_relational(lex, ctx);
-        int r = alloc_reg(ctx);
-        if (op == TOK_EQEQ) emit_op(ctx, OP_CMP_EQ);
-        else emit_op(ctx, OP_CMP_NE);
-        emit_op(ctx, r); emit_op(ctx, left); emit_op(ctx, right);
-        left = r;
-    }
-    return left;
-}
-
-/* Logical AND (also) */
-static int parse_logical_and(FoxLexer* lex, FoxCompilerContext* ctx) {
-    int left = parse_equality(lex, ctx);
-    while (lex->cur.type == TOK_KW_ALSO) {
-        fox_lex_advance(lex);
-        int right = parse_equality(lex, ctx);
-        int r = alloc_reg(ctx);
-        emit_op(ctx, OP_MUL); emit_op(ctx, r); emit_op(ctx, left); emit_op(ctx, right);
-        left = r;
-    }
-    return left;
-}
-
-/* Logical OR (either) */
-static int parse_logical_or(FoxLexer* lex, FoxCompilerContext* ctx) {
-    int left = parse_logical_and(lex, ctx);
-    while (lex->cur.type == TOK_KW_EITHER) {
-        fox_lex_advance(lex);
-        int right = parse_logical_and(lex, ctx);
-        int r = alloc_reg(ctx);
-        emit_op(ctx, OP_ADD); emit_op(ctx, r); emit_op(ctx, left); emit_op(ctx, right);
+        emit_op(ctx, op_code); emit_op(ctx, r); emit_op(ctx, left); emit_op(ctx, right);
+        FoxType lt = (left >= 0 && left < FOX_MAX_REGS) ? ctx->reg_types[left] : FOX_TYPE_ANY;
+        FoxType rt = (right >= 0 && right < FOX_MAX_REGS) ? ctx->reg_types[right] : FOX_TYPE_ANY;
+        if (op_tok == TOK_EQEQ || op_tok == TOK_NOTEQ || op_tok == TOK_LT || op_tok == TOK_LTEQ ||
+            op_tok == TOK_GT || op_tok == TOK_GTEQ || op_tok == TOK_KW_ALSO || op_tok == TOK_KW_EITHER) {
+            ctx->reg_types[r] = FOX_TYPE_BOOL;
+        } else if (op_tok == TOK_SLASH || lt == FOX_TYPE_NUM || rt == FOX_TYPE_NUM) {
+            ctx->reg_types[r] = FOX_TYPE_NUM;
+        } else if (lt == FOX_TYPE_INT && rt == FOX_TYPE_INT) {
+            ctx->reg_types[r] = FOX_TYPE_INT;
+        }
         left = r;
     }
     return left;
 }
 
 static int parse_expression(FoxLexer* lex, FoxCompilerContext* ctx) {
-    return parse_logical_or(lex, ctx);
+    return parse_binary(lex, ctx, 1);
 }
 
 /* Parse an indented block strictly nested deeper than header_col */
@@ -670,7 +651,6 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
                     break;
                 }
             } else {
-                int prev_pos = lex->pos;
                 int r = parse_expression(lex, ctx);
                 int is_str = (r >= 0 && r < FOX_MAX_REGS && ctx->reg_str_idx[r] >= 0) ? 1 : 0;
                 int arg = is_str ? ctx->reg_str_idx[r] : r;
@@ -686,7 +666,6 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
                     emit_op(ctx, arg);
                     break;
                 }
-                if (lex->pos == prev_pos) break;
             }
         }
         return;
@@ -804,23 +783,39 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
                 ctx->funcs[fn_idx].param_count = 0;
             }
 
-            /* Parameters */
+            /* Parameters (with optional `: Type`) */
             if (lex->cur.type == TOK_LPAREN) {
                 fox_lex_advance(lex);
                 while (lex->cur.type == TOK_IDENT && fn_idx >= 0 && ctx->funcs[fn_idx].param_count < FOX_MAX_PARAMS) {
                     int p = ctx->funcs[fn_idx].param_count++;
                     fox_copy_str(ctx->funcs[fn_idx].params[p], lex->cur.text, FOX_MAX_IDENT_LEN);
+                    ctx->funcs[fn_idx].param_types[p] = FOX_TYPE_ANY;
                     fox_lex_advance(lex);
+                    if (lex->cur.type == TOK_COLON) {
+                        fox_lex_advance(lex);
+                        ctx->funcs[fn_idx].param_types[p] = parse_type_token(lex);
+                    }
                     if (lex->cur.type == TOK_COMMA) fox_lex_advance(lex);
                 }
                 if (lex->cur.type == TOK_RPAREN) fox_lex_advance(lex);
             }
 
+            /* Optional return type annotation: `-> Type` or `: Type` */
+            FoxType ret_t = FOX_TYPE_ANY;
+            if (lex->cur.type == TOK_ARROW || lex->cur.type == TOK_COLON) {
+                fox_lex_advance(lex);
+                ret_t = parse_type_token(lex);
+            }
+            if (fn_idx >= 0) ctx->funcs[fn_idx].return_type = ret_t;
+
             /* Bind parameters to function arguments */
             if (fn_idx >= 0) {
                 for (int i = 0; i < ctx->funcs[fn_idx].param_count; i++) {
                     int v = get_var_index(ctx, ctx->funcs[fn_idx].params[i]);
-                    if (v >= 0 && v < FOX_MAX_VARS) ctx->var_str_idx[v] = -1;
+                    if (v >= 0 && v < FOX_MAX_VARS) {
+                        ctx->var_str_idx[v] = -1;
+                        ctx->var_types[v] = ctx->funcs[fn_idx].param_types[i];
+                    }
                     emit_op(ctx, OP_STORE_VAR);
                     emit_op(ctx, v);
                     emit_op(ctx, i);
@@ -828,6 +823,8 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
             }
 
             /* Function body */
+            FoxType prev_ret = ctx->current_fn_ret_type;
+            ctx->current_fn_ret_type = ret_t;
             ctx->in_func++;
             parse_indented_block(lex, ctx, header_col, 0);
 
@@ -838,6 +835,7 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
             emit_op(ctx, OP_RETURN); emit_op(ctx, r);
 
             ctx->in_func--;
+            ctx->current_fn_ret_type = prev_ret;
 
             /* Backpatch jump over function body */
             ctx->inst[jump_over_ip + 1] = ctx->inst_len;
@@ -857,6 +855,11 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
             emit_op(ctx, OP_LOAD_CONST); emit_op(ctx, r); emit_op(ctx, c);
         }
         if (ctx->in_func > 0) {
+            FoxType act_t = (r >= 0 && r < FOX_MAX_REGS) ? ctx->reg_types[r] : FOX_TYPE_ANY;
+            if (ctx->current_fn_ret_type != FOX_TYPE_ANY && ctx->current_fn_ret_type != FOX_TYPE_VOID &&
+                !fox_types_compatible(ctx->current_fn_ret_type, act_t)) {
+                record_type_error(ctx, lex->cur.line, "return value", ctx->current_fn_ret_type, act_t);
+            }
             emit_op(ctx, OP_RETURN);
             emit_op(ctx, r);
         } else {
@@ -1099,11 +1102,20 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
         return;
     }
 
-    /* Assignments, member/array writes, and standalone calls */
+    /* Assignments, optional `: Type` annotation, member/array writes, and standalone calls */
     if (lex->cur.type == TOK_IDENT) {
         char name[FOX_MAX_IDENT_LEN];
+        int stmt_line = lex->cur.line;
         fox_copy_str(name, lex->cur.text, sizeof(name));
         fox_lex_advance(lex);
+
+        FoxType annot_type = FOX_TYPE_ANY;
+        int has_annot = 0;
+        if (lex->cur.type == TOK_COLON) {
+            fox_lex_advance(lex);
+            annot_type = parse_type_token(lex);
+            has_annot = 1;
+        }
 
         /* Direct variable assignment / compound assignment */
         if (lex->cur.type == TOK_EQUAL || is_compound_assign(lex->cur.type)) {
@@ -1111,6 +1123,16 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
             fox_lex_advance(lex);
             int rhs_r = parse_expression(lex, ctx);
             int v = get_var_index(ctx, name);
+            if (has_annot && v >= 0 && v < FOX_MAX_VARS) {
+                ctx->var_types[v] = annot_type;
+            }
+            FoxType expected_t = (v >= 0 && v < FOX_MAX_VARS) ? ctx->var_types[v] : FOX_TYPE_ANY;
+            FoxType actual_t = (rhs_r >= 0 && rhs_r < FOX_MAX_REGS) ? ctx->reg_types[rhs_r] : FOX_TYPE_ANY;
+            if (assign_op == TOK_EQUAL && !fox_types_compatible(expected_t, actual_t)) {
+                char msg[96];
+                snprintf(msg, sizeof(msg), "variable '%s'", name);
+                record_type_error(ctx, stmt_line, msg, expected_t, actual_t);
+            }
             if (assign_op == TOK_EQUAL) {
                 if (v >= 0 && v < FOX_MAX_VARS && rhs_r >= 0 && rhs_r < FOX_MAX_REGS) {
                     ctx->var_str_idx[v] = ctx->reg_str_idx[rhs_r];
@@ -1185,20 +1207,8 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
                     return;
                 }
                 if (lex->cur.type == TOK_LPAREN) {
-                    fox_lex_advance(lex);
                     int arg_regs[FOX_MAX_PARAMS];
-                    int argc = 0;
-                    while (lex->cur.type != TOK_RPAREN && lex->cur.type != TOK_EOF) {
-                        while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-                        if (lex->cur.type == TOK_RPAREN) break;
-                        int prev_pos = lex->pos;
-                        int ar = parse_expression(lex, ctx);
-                        if (argc < FOX_MAX_PARAMS) arg_regs[argc++] = ar;
-                        if (lex->cur.type == TOK_COMMA) fox_lex_advance(lex);
-                        else if (lex->pos == prev_pos) fox_lex_advance(lex);
-                        while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-                    }
-                    if (lex->cur.type == TOK_RPAREN) fox_lex_advance(lex);
+                    int argc = parse_call_args(lex, ctx, arg_regs);
                     int dst = alloc_reg(ctx);
                     emit_op(ctx, OP_BIND_CALL);
                     emit_op(ctx, key_idx); emit_op(ctx, argc); emit_op(ctx, dst);
@@ -1211,45 +1221,9 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
 
         /* Standalone function call statement: fname(arg0, arg1, ...) */
         if (lex->cur.type == TOK_LPAREN) {
-            fox_lex_advance(lex);
             int arg_regs[FOX_MAX_PARAMS];
-            int argc = 0;
-            while (lex->cur.type != TOK_RPAREN && lex->cur.type != TOK_EOF) {
-                while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-                if (lex->cur.type == TOK_RPAREN) break;
-                int prev_pos = lex->pos;
-                int ar = parse_expression(lex, ctx);
-                if (argc < FOX_MAX_PARAMS) arg_regs[argc++] = ar;
-                if (lex->cur.type == TOK_COMMA) fox_lex_advance(lex);
-                else if (lex->pos == prev_pos) fox_lex_advance(lex);
-                while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-            }
-            if (lex->cur.type == TOK_RPAREN) fox_lex_advance(lex);
-
-            int r = alloc_reg(ctx);
-            int fn_idx = find_function(ctx, name);
-            if (fn_idx >= 0) {
-                emit_op(ctx, OP_CALL);
-                emit_op(ctx, ctx->funcs[fn_idx].addr);
-                emit_op(ctx, argc);
-                emit_op(ctx, r);
-                for (int i = 0; i < argc; i++) emit_op(ctx, arg_regs[i]);
-            } else {
-                int op_pos = ctx->inst_len;
-                int s_idx = add_str_const(ctx, name);
-                emit_op(ctx, OP_BIND_CALL);
-                int addr_pos = ctx->inst_len;
-                emit_op(ctx, s_idx);
-                emit_op(ctx, argc);
-                emit_op(ctx, r);
-                for (int i = 0; i < argc; i++) emit_op(ctx, arg_regs[i]);
-                if (ctx->forward_call_count < FOX_MAX_FUNCS * 4) {
-                    int fc = ctx->forward_call_count++;
-                    ctx->forward_calls[fc].opcode_pos = op_pos;
-                    ctx->forward_calls[fc].addr_pos = addr_pos;
-                    fox_copy_str(ctx->forward_calls[fc].name, name, sizeof(ctx->forward_calls[fc].name));
-                }
-            }
+            int argc = parse_call_args(lex, ctx, arg_regs);
+            emit_user_or_bind_call(ctx, name, arg_regs, argc);
             return;
         }
     }
@@ -1290,5 +1264,9 @@ int fox_compile_source(const char* source, FoxCompilerContext* ctx, char* err_bu
 
     /* Append HALT instruction */
     emit_op(ctx, OP_HALT);
+    if (ctx->has_type_error) {
+        if (err_buf && err_buf_size > 0) snprintf(err_buf, err_buf_size, "%s", ctx->type_err_msg);
+        return -1;
+    }
     return 0;
 }

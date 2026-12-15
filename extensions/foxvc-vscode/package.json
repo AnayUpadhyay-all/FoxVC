@@ -2,7 +2,7 @@
   "name": "foxvc",
   "displayName": "FoxVC Language Support",
   "description": "Rich syntax highlighting, Language Server Protocol diagnostics, and compiler tools for the FoxVC programming language.",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publisher": "anayupadhyay",
   "icon": "icon.png",
   "engines": {
@@ -21,7 +21,13 @@
     "scripting"
   ],
   "activationEvents": [
-    "onLanguage:foxvc"
+    "onLanguage:foxvc",
+    "onCommand:foxvc.run",
+    "onCommand:foxvc.build",
+    "onCommand:foxvc.format",
+    "onCommand:foxvc.lint",
+    "onCommand:foxvc.test",
+    "onCommand:foxvc.repl"
   ],
   "main": "./extension.js",
   "contributes": {
@@ -30,6 +36,10 @@
         "id": "foxvc",
         "aliases": ["FoxVC", "foxvc"],
         "extensions": [".fox", ".foxc"],
+        "icon": {
+          "light": "./icon.png",
+          "dark": "./icon.png"
+        },
         "configuration": "./language-configuration.json"
       }
     ],
@@ -43,20 +53,93 @@
     "commands": [
       {
         "command": "foxvc.run",
-        "title": "FoxVC: Run Current Script"
+        "title": "Run FoxVC File in Terminal",
+        "category": "FoxVC",
+        "icon": "$(play)"
       },
       {
         "command": "foxvc.build",
-        "title": "FoxVC: Build Standalone Native Binary"
+        "title": "Build Native Binary",
+        "category": "FoxVC"
+      },
+      {
+        "command": "foxvc.lint",
+        "title": "Lint Current Script",
+        "category": "FoxVC"
       },
       {
         "command": "foxvc.format",
-        "title": "FoxVC: Format Code (foxvc fmt)"
+        "title": "Format Code (foxvc fmt)",
+        "category": "FoxVC"
       },
       {
         "command": "foxvc.test",
-        "title": "FoxVC: Run Test Suite (foxvc test)"
+        "title": "Run Test Suite (foxvc test)",
+        "category": "FoxVC"
+      },
+      {
+        "command": "foxvc.repl",
+        "title": "Open FoxVC Interactive Shell",
+        "category": "FoxVC"
       }
-    ]
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "foxvc.run",
+          "when": "resourceExtname == .fox",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "foxvc.run",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@1"
+        },
+        {
+          "command": "foxvc.build",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@2"
+        },
+        {
+          "command": "foxvc.lint",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@3"
+        },
+        {
+          "command": "foxvc.format",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@4"
+        },
+        {
+          "command": "foxvc.test",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@5"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "foxvc.run",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@1"
+        },
+        {
+          "command": "foxvc.build",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@2"
+        },
+        {
+          "command": "foxvc.lint",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@3"
+        },
+        {
+          "command": "foxvc.test",
+          "when": "resourceExtname == .fox",
+          "group": "foxvc@4"
+        }
+      ]
+    }
   }
 }

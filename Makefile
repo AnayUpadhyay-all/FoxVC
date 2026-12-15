@@ -7,7 +7,7 @@ CC ?= gcc
 CFLAGS ?= -O3 -Wall -Wextra -Werror -Iengine
 LDFLAGS ?= -lm
 
-SRC = engine/fox_lexer.c engine/fox_parser.c engine/fox_codegen.c engine/foxvm.c engine/foxvc_cli.c
+SRC = engine/fox_lexer.c engine/fox_parser.c engine/fox_codegen.c engine/foxvm.c engine/fox_pkg.c engine/foxvc_cli.c
 HEADERS = engine/fox_core.h
 BIN = bin/foxvc
 
@@ -19,7 +19,8 @@ all: $(BIN)
 $(BIN): $(SRC) $(HEADERS)
 	@mkdir -p bin
 	$(CC) $(CFLAGS) $(SRC) -o $(BIN) $(LDFLAGS)
-	@echo "✓ Compiled FoxVC native binary: $(BIN)"
+	@ln -sf foxvc bin/mit
+	@echo "✓ Compiled FoxVC native binary: $(BIN) (+ bin/mit)"
 
 shared: engine/foxvm.so
 
@@ -30,7 +31,8 @@ engine/foxvm.so: engine/foxvm.c $(HEADERS)
 install: $(BIN)
 	@mkdir -p $(DESTDIR)$(BINDIR)
 	install -m 755 $(BIN) $(DESTDIR)$(BINDIR)/foxvc
-	@echo "✓ Successfully installed foxvc to $(DESTDIR)$(BINDIR)/foxvc"
+	ln -sf foxvc $(DESTDIR)$(BINDIR)/mit
+	@echo "✓ Successfully installed foxvc + mit to $(DESTDIR)$(BINDIR)"
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/foxvc

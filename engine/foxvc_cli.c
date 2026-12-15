@@ -281,13 +281,29 @@ static void print_help(const char* prog) {
     printf("  %s emit-c <script.fox>           Display generated native C99 source\n", prog);
     printf("  %s test [file_or_dir]            Run automated FoxVC test suites\n", prog);
     printf("  %s lint [file_or_dir]            Run static syntax & safety checks\n", prog);
+    printf("  %s mit <init|install|remove|list> Package manager (or run `mit`)\n", prog);
     printf("  %s --version                     Show version and runtime info\n", prog);
 }
 
+static int is_mit_prog(const char* argv0) {
+    const char* s1 = strrchr(argv0, '/');
+    const char* s2 = strrchr(argv0, '\\');
+    const char* base = s1 > s2 ? s1 + 1 : (s2 ? s2 + 1 : argv0);
+    return strcmp(base, "mit") == 0 || strcmp(base, "mit.exe") == 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc >= 1 && is_mit_prog(argv[0])) {
+        return fox_mit_main(argc, argv);
+    }
+
     if (argc < 2) {
         print_help(argv[0]);
         return 1;
+    }
+
+    if (strcmp(argv[1], "mit") == 0) {
+        return fox_mit_main(argc - 1, argv + 1);
     }
 
     if (strcmp(argv[1], "-v") == 0 || strcmp(argv[1], "--version") == 0) {
@@ -329,9 +345,16 @@ int main(int argc, char** argv) {
             fprintf(stderr, "Error: Usage: %s emit-c <script.fox>\n", argv[0]);
             return 1;
         }
-        char* source = read_file_string(argv[2]);
-        if (!source) {
+        char* raw_source = read_file_string(argv[2]);
+        if (!raw_source) {
             fprintf(stderr, "Error: Could not read file '%s'\n", argv[2]);
+            return 1;
+        }
+        char mod_err[256] = {0};
+        char* source = fox_resolve_modules(argv[2], raw_source, mod_err, sizeof(mod_err));
+        free(raw_source);
+        if (!source) {
+            fprintf(stderr, "Module error: %s\n", mod_err);
             return 1;
         }
         size_t c_buf_size = 512 * 1024;
@@ -373,9 +396,16 @@ int main(int argc, char** argv) {
         }
 #endif
 
-        char* source = read_file_string(src_file);
-        if (!source) {
+        char* raw_source = read_file_string(src_file);
+        if (!raw_source) {
             fprintf(stderr, "Error: Could not read file '%s'\n", src_file);
+            return 1;
+        }
+        char mod_err[256] = {0};
+        char* source = fox_resolve_modules(src_file, raw_source, mod_err, sizeof(mod_err));
+        free(raw_source);
+        if (!source) {
+            fprintf(stderr, "Module error: %s\n", mod_err);
             return 1;
         }
 
@@ -450,9 +480,17 @@ int main(int argc, char** argv) {
         filepath = argv[2];
     }
 
-    char* source = read_file_string(filepath);
-    if (!source) {
+    char* raw_source = read_file_string(filepath);
+    if (!raw_source) {
         fprintf(stderr, "Error: Could not open source file '%s'\n", filepath);
+        return 1;
+    }
+
+    char mod_err[256] = {0};
+    char* source = fox_resolve_modules(filepath, raw_source, mod_err, sizeof(mod_err));
+    free(raw_source);
+    if (!source) {
+        fprintf(stderr, "Module error: %s\n", mod_err);
         return 1;
     }
 

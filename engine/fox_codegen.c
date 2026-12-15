@@ -274,7 +274,14 @@ static void transpile_statement(FoxLexer* lex, CCodeGenContext* cg, CVarScope* s
             char var_name[FOX_MAX_IDENT_LEN];
             fox_copy_str(var_name, lex->cur.text, sizeof(var_name));
             fox_lex_advance(lex);
-            if (lex->cur.type == TOK_EQUAL) {
+            if (lex->cur.type == TOK_COLON) {
+            fox_lex_advance(lex);
+            if (lex->cur.type == TOK_IDENT || lex->cur.type == TOK_KW_PACK || lex->cur.type == TOK_KW_BLANK) {
+                fox_lex_advance(lex);
+            }
+        }
+
+        if (lex->cur.type == TOK_EQUAL) {
                 fox_lex_advance(lex);
                 c_indent(cg);
                 int already = scope_find(scope, var_name) >= 0;
@@ -300,6 +307,13 @@ static void transpile_statement(FoxLexer* lex, CCodeGenContext* cg, CVarScope* s
         char var_name[FOX_MAX_IDENT_LEN];
         fox_copy_str(var_name, lex->cur.text, sizeof(var_name));
         fox_lex_advance(lex);
+
+        if (lex->cur.type == TOK_COLON) {
+            fox_lex_advance(lex);
+            if (lex->cur.type == TOK_IDENT || lex->cur.type == TOK_KW_PACK || lex->cur.type == TOK_KW_BLANK) {
+                fox_lex_advance(lex);
+            }
+        }
 
         if (lex->cur.type == TOK_EQUAL) {
             fox_lex_advance(lex);
@@ -516,9 +530,21 @@ int fox_transpile_to_c(const char* source, char* out_c_buf, size_t max_out_len, 
                         scope_add(&fn_scope, lex.cur.text, 0);
                         pcount++;
                         fox_lex_advance(&lex);
+                        if (lex.cur.type == TOK_COLON) {
+                            fox_lex_advance(&lex);
+                            if (lex.cur.type == TOK_IDENT || lex.cur.type == TOK_KW_PACK || lex.cur.type == TOK_KW_BLANK) {
+                                fox_lex_advance(&lex);
+                            }
+                        }
                         if (lex.cur.type == TOK_COMMA) fox_lex_advance(&lex);
                     }
                     if (lex.cur.type == TOK_RPAREN) fox_lex_advance(&lex);
+                }
+                if (lex.cur.type == TOK_ARROW || lex.cur.type == TOK_COLON) {
+                    fox_lex_advance(&lex);
+                    if (lex.cur.type == TOK_IDENT || lex.cur.type == TOK_KW_PACK || lex.cur.type == TOK_KW_BLANK) {
+                        fox_lex_advance(&lex);
+                    }
                 }
                 if (pcount == 0 && sp < sizeof(sig) - 6) {
                     snprintf(sig + sp, sizeof(sig) - sp, "void)");

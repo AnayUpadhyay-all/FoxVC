@@ -27,23 +27,25 @@ The VM links against the standard C library and math library only. On systems us
 
 ## Build and test
 
-Run a source file and build a standalone native executable:
+Build the Pure C toolchain and run a source file or build a standalone native executable:
 
 ```bash
-python3 foxvc run examples/hello.fox
-python3 foxvc build examples/math.fox -o math_app
+make
+./bin/foxvc run examples/hello.fox
+./bin/foxvc build examples/math.fox -o math_app
 ./math_app
 ```
 
-Run the Python unit/differential tests, FoxVC source test suites, and example linter:
+Run the Pure C verification suite, FoxVC source test suites, TCO/trap stress fixture, and example linter:
 
 ```bash
-python3 -m unittest discover tests
-python3 foxvc test
-python3 foxvc lint examples/
+make test
+./bin/foxvc test tests/native_test_suite.fox
+./bin/foxvc run tests/tco_and_core_stress.fvc
+./bin/foxvc lint examples/
 ```
 
-The `foxvc test` command discovers FoxVC test files with the official `.fox` extension. The requested `tests/tco_and_core_stress.fvc` fixture is intentionally exercised by the CI harness through `engine.runner.run_foxvc`: its tail-recursive section runs on the native C VM, while its `trap ... otherwise` section runs on the authoritative interpreter. The native C VM does not currently implement the `SETUP_TRAP` opcode, so combining both sections into one native-VM execution would test an unsupported feature rather than TCO.
+The `foxvc test` command discovers `.fox`/`.fvc` test files and auto-invokes `test_*()` subroutines natively in C. The native C VM now supports both tail-call optimization (`OP_CALL` -> `OP_RETURN`) and recoverable error traps (`OP_SETUP_TRAP` / `OP_POP_TRAP`), so `tests/tco_and_core_stress.fvc` executes end-to-end in Pure C with zero Python dependency.
 
 ## Language syntax and compatibility
 
@@ -81,9 +83,8 @@ Before opening a PR:
 
 - [ ] Keep the change focused and explain the user-visible or engineering benefit.
 - [ ] Add regression tests for changed behavior and edge cases.
-- [ ] Run `python3 -m unittest discover tests`.
-- [ ] Run `python3 foxvc test` and `python3 foxvc lint examples/` when relevant.
-- [ ] Compile the C VM with `-Wall -Wextra -Werror`.
+- [ ] Run `make test` and `./bin/foxvc lint examples/`.
+- [ ] Compile the C toolchain with `-Wall -Wextra -Werror` (`make clean && make all shared`).
 - [ ] Update the relevant specification, changelog, or documentation.
 - [ ] Confirm no new language keyword or external dependency was added unintentionally.
 - [ ] Include actual test results and any known limitations in the PR description.

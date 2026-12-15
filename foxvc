@@ -25,6 +25,7 @@ if [ ! -x "$BIN" ]; then
         "$SCRIPT_DIR/engine/fox_parser.c" \
         "$SCRIPT_DIR/engine/fox_codegen.c" \
         "$SCRIPT_DIR/engine/foxvm.c" \
+        "$SCRIPT_DIR/engine/fox_pkg.c" \
         "$SCRIPT_DIR/engine/foxvc_cli.c" \
         -o "$BIN" -lm
 fi
