@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![WASM Playground](https://img.shields.io/badge/Playground-Live_in_Browser-orange.svg)](https://anayupadhyay-all.github.io/FoxVC/)
 [![Language Spec](https://img.shields.io/badge/Language%20Spec-v2.0.0-purple.svg)](FOXVC_SPEC.md)
-[![FoxVM Engine](https://img.shields.io/badge/FoxVM%20Engine-v0.7.1%20Titan-blue.svg)](FOXVC_CHANGELOG.md)
+[![FoxVM Engine](https://img.shields.io/badge/FoxVM%20Engine-v0.7.2-blue.svg)](FOXVC_CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android%20Termux-green.svg)](#-quick-start)
 [![Tests Passing](https://img.shields.io/badge/Tests-145%2F145%20Passing-brightgreen.svg)](tests/)
 

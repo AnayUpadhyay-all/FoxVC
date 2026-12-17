@@ -1,5 +1,20 @@
 # FoxVC Changelog
 
+## [0.7.2] - C11 Security Hardening, C FFI, x86_64 OME & Benchmarks (2026-12-17)
+
+### Added
+- **Zero-Dependency C FFI (`engine/fox_ffi.c`):**
+  - Dynamic shared-library loading via POSIX `dlopen`/`dlsym` (`cOpen`, `cBind`, `cCall`, `cClose`, `cBuf`, `cStrSet`, `cStrPrint`, `cFree`), verified with `libm.so.6`, `libc.so.6`, and `tests/test_ffi.fox`.
+- **Native x86_64 On-Machine Execution (`engine/fox_ome.c`, `engine/fox_ome_x64.S`):**
+  - Direct W^X (`PROT_READ | PROT_WRITE` → `PROT_READ | PROT_EXEC`) x86_64 SSE2 machine-code emitter with System V AMD64 assembly trampoline, XMM register pinning, and compare-branch fusion (**20.0× speedup** on the 10M tight-loop benchmark: `1453.8 ms` → `72.7 ms`).
+- **True Concurrency, `mit` Package Manager, Gradual Typing & LSP (`engine/fox_conc.c`, `engine/fox_pkg.c`, `engine/fox_lsp.c`):**
+  - OS-thread `spawn`/`await`/`join` and bounded channels, `mit` + `fuse` multi-file modules, optional `: Type` annotations, and `foxvc lsp`.
+- **Reproducible Benchmarks & Adversarial C Suite (`benchmarks/run_benchmarks.py`, `tests/adversarial_test.c`):**
+  - Added ASan + UBSan (`make asan-test`) and hardened release (`make release` with `-D_FORTIFY_SOURCE=2 -fstack-protector-strong -Werror`) targets.
+
+### Fixed
+- Hardened `fox_lsp.c`, `fox_pkg.c`, `foxvc_cli.c`, `foxvm.c`, and `fox_parser.c` against `NULL` dereferences, integer overflows (`SIZE_MAX` guards), `atoi` UB, worker `call_stack_cap` bounds, and parser recursion depth overflows (`FOX_MAX_PARSE_DEPTH`).
+
 ## [0.7.1] - Titan Update (2026-11-21)
 
 ### Added
