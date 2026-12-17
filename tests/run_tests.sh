@@ -6,7 +6,7 @@
 set -e
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-FOXVC="$ROOT_DIR/bin/foxvc"
+FOXVC="${FOXVC:-$ROOT_DIR/bin/foxvc}"
 
 if [ ! -x "$FOXVC" ]; then
     echo "⚙️ Building FoxVC native binary first..."

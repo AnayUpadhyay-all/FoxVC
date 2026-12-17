@@ -171,6 +171,11 @@ void fox_vm_init_thread(void) {
     call_stack_cap = 512;
     call_stack = (FoxFrame*)calloc((size_t)call_stack_cap, sizeof(FoxFrame));
     trap_stack = (FoxTrapFrame*)calloc(FOX_MAX_TRAPS, sizeof(FoxTrapFrame));
+    if (!call_stack || !trap_stack) {
+        fox_vm_free_thread();
+        g_vm_last_error = 1;
+        return;
+    }
     reset_memory_arena();
 }
 
@@ -266,6 +271,7 @@ int allocate_pack(int initial_cap) {
         }
         int new_cap = pack_capacity * 2;
         if (new_cap > MAX_PACK_CAPACITY) new_cap = MAX_PACK_CAPACITY;
+        if (new_cap <= 0 || (size_t)new_cap > SIZE_MAX / sizeof(FoxPack)) return -1;
 
         FoxPack* new_packs;
         if (heap_packs == heap_packs_static) {
@@ -301,6 +307,7 @@ static int allocate_object(int count) {
         }
         int new_cap = object_capacity * 2;
         if (new_cap > MAX_PACK_CAPACITY) new_cap = MAX_PACK_CAPACITY;
+        if (new_cap <= 0 || (size_t)new_cap > SIZE_MAX / sizeof(FoxObject)) return -1;
 
         FoxObject* new_objs;
         if (heap_objects == heap_objects_static) {
@@ -342,7 +349,7 @@ static Color get_color_from_code(int col) {
 }
 #endif
 
-static double dispatch_native(const char* name, double* args, int argc) {
+static double dispatch_native(const char* name, double* args, const char** strs, int argc) {
     if (strcmp(name, "clamp") == 0 && argc >= 3) {
         double v = args[0], lo = args[1], hi = args[2];
         return (v < lo) ? lo : ((v > hi) ? hi : v);
@@ -369,6 +376,16 @@ static double dispatch_native(const char* name, double* args, int argc) {
             return conc_res;
         }
     }
+#endif
+#ifdef FOX_ENABLE_FFI
+    {
+        double ffi_res = 0.0;
+        if (fox_ffi_dispatch(name, args, strs, argc, &ffi_res)) {
+            return ffi_res;
+        }
+    }
+#else
+    (void)strs;
 #endif
 #ifdef FOX_ENABLE_RAYLIB
     if (strcmp(name, "win_open") == 0 || strcmp(name, "openWindow") == 0) {
@@ -453,6 +470,10 @@ static double run_bytecode_internal(int* inst, int inst_len, double* num_consts,
 
     double regs[FOX_MAX_REGS] = {0.0};
     double vars[FOX_MAX_VARS] = {0.0};
+    int reg_str[FOX_MAX_REGS];
+    int var_str[FOX_MAX_VARS];
+    for (int i = 0; i < FOX_MAX_REGS; i++) reg_str[i] = -1;
+    for (int i = 0; i < FOX_MAX_VARS; i++) var_str[i] = -1;
     int call_sp = 0;
     int trap_sp = 0;
     int ip = entry_ip;
@@ -476,16 +497,27 @@ static double run_bytecode_internal(int* inst, int inst_len, double* num_consts,
                 } else {
                     SET_REG(r, 0.0);
                 }
+                if (VALID_REG(r)) reg_str[r] = -1;
+                break;
+            }
+            case OP_LOAD_STR: {
+                int r = inst[ip++]; int s = inst[ip++];
+                SET_REG(r, 0.0);
+                if (VALID_REG(r)) reg_str[r] = s;
                 break;
             }
             case OP_LOAD_VAR: {
                 int d = inst[ip++]; int v = inst[ip++];
                 SET_REG(d, (v >= 0 && v < FOX_MAX_VARS) ? vars[v] : 0.0);
+                if (VALID_REG(d)) reg_str[d] = (v >= 0 && v < FOX_MAX_VARS) ? var_str[v] : -1;
                 break;
             }
             case OP_STORE_VAR: {
                 int v = inst[ip++]; int s = inst[ip++];
-                if (v >= 0 && v < FOX_MAX_VARS) vars[v] = GET_REG(s);
+                if (v >= 0 && v < FOX_MAX_VARS) {
+                    vars[v] = GET_REG(s);
+                    var_str[v] = VALID_REG(s) ? reg_str[s] : -1;
+                }
                 break;
             }
             case OP_ADD: {
@@ -625,7 +657,7 @@ static double run_bytecode_internal(int* inst, int inst_len, double* num_consts,
                                    (inst[ip + argc + 1] == res_reg);
 
                 if (!is_tail_call) {
-                    if (call_sp >= FOX_MAX_CALL_STACK) {
+                    if (!call_stack || call_sp >= call_stack_cap) {
                         g_vm_last_error = 1;
                         reset_memory_arena();
                         return -999.0;
@@ -780,11 +812,16 @@ static double run_bytecode_internal(int* inst, int inst_len, double* num_consts,
                 if (argc < 0) argc = 0;
                 if (argc > FOX_MAX_REGS) argc = FOX_MAX_REGS;
                 double call_args[FOX_MAX_REGS];
+                const char* call_strs[FOX_MAX_REGS];
                 for (int i = 0; i < argc; i++) {
                     int r = (ip < inst_len) ? inst[ip++] : 0;
                     call_args[i] = GET_REG(r);
+                    call_strs[i] = (VALID_REG(r) && str_consts && reg_str[r] >= 0 && reg_str[r] < str_consts_len)
+                                   ? str_consts[reg_str[r]]
+                                   : NULL;
                 }
-                SET_REG(dst, dispatch_native(fn_name, call_args, argc));
+                if (VALID_REG(dst)) reg_str[dst] = -1;
+                SET_REG(dst, dispatch_native(fn_name, call_args, call_strs, argc));
                 break;
             }
             case OP_SETUP_TRAP: {
@@ -975,6 +1012,13 @@ static double run_bytecode_internal(int* inst, int inst_len, double* num_consts,
 }
 
 double run_bytecode(int* inst, int inst_len, double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len) {
+#ifdef FOX_ENABLE_OME
+    double ome_res = 0.0;
+    if (fox_ome_try_run(inst, inst_len, num_consts, num_consts_len, str_consts, str_consts_len, &ome_res) == 0) {
+        g_vm_last_error = 0;
+        return ome_res;
+    }
+#endif
     return run_bytecode_internal(inst, inst_len, num_consts, num_consts_len, str_consts, str_consts_len, 0, NULL, 0);
 }
 

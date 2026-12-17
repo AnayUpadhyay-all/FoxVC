@@ -7,15 +7,28 @@
 #ifndef FOX_CORE_H
 #define FOX_CORE_H
 
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700
+#endif
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <errno.h>
+#include <limits.h>
 #include <string.h>
 #include <ctype.h>
 #include <math.h>
 #include <time.h>
 #include <stdarg.h>
 
-#define FOXVC_VERSION_STRING "0.7.1-Titan"
+#define FOXVC_VERSION_STRING "0.7.2"
 
 /* Unified Memory and Buffer Dimensions (Shared by Compiler and VM) */
 #define FOX_MAX_REGS         256
@@ -29,6 +42,7 @@
 #define FOX_MAX_TRAPS        64
 #define FOX_MAX_IDENT_LEN    64
 #define FOX_MAX_STR_LEN      512
+#define FOX_MAX_PARSE_DEPTH  128
 
 static inline void fox_copy_str(char* dst, const char* src, size_t dst_size) {
     if (!dst || dst_size == 0) return;
@@ -174,7 +188,8 @@ typedef struct {
     X(OP_CEIL,          42) \
     X(OP_ROUND,         43) \
     X(OP_MIN,           44) \
-    X(OP_MAX,           45)
+    X(OP_MAX,           45) \
+    X(OP_LOAD_STR,      46)
 
 typedef enum {
 #define FOX_ENUM_ENTRY(name, val) name = val,
@@ -247,6 +262,7 @@ typedef struct {
     int loop_continue_addr[64];
     int loop_depth;
     int in_func;
+    int parse_depth;
 } FoxCompilerContext;
 
 /* ============================================================================
@@ -273,6 +289,12 @@ int    fox_vm_last_error(void);
 /* Concurrency & Channels (fox_conc.c) */
 void   fox_conc_set_program(const int* inst, int inst_len, const double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len, const FoxFuncDef* funcs, int func_count);
 int    fox_conc_dispatch(const char* name, const double* args, int argc, double* out_val);
+
+/* Zero-Dependency C FFI (fox_ffi.c) */
+int    fox_ffi_dispatch(const char* name, const double* args, const char** strs, int argc, double* out_val);
+
+/* On-Machine Execution / Native x86_64 OME (fox_ome.c + fox_ome_x64.S) */
+int    fox_ome_try_run(const int* inst, int inst_len, const double* num_consts, int num_consts_len, const char** str_consts, int str_consts_len, double* out_result);
 
 /* Direct C Transpiler / Codegen */
 int  fox_transpile_to_c(const char* source, char* out_c_buf, size_t max_out_len, char* err_buf, size_t err_buf_size);

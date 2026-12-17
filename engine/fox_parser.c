@@ -341,10 +341,9 @@ static int parse_primary(FoxLexer* lex, FoxCompilerContext* ctx) {
     if (lex->cur.type == TOK_STRING) {
         int r = alloc_reg(ctx);
         int s = add_str_const(ctx, lex->cur.text);
-        int c = add_num_const(ctx, 0.0);
-        emit_op(ctx, OP_LOAD_CONST);
+        emit_op(ctx, OP_LOAD_STR);
         emit_op(ctx, r);
-        emit_op(ctx, c);
+        emit_op(ctx, s);
         ctx->reg_str_idx[r] = s;
         ctx->reg_types[r] = FOX_TYPE_STR;
         fox_lex_advance(lex);
@@ -610,15 +609,37 @@ static int parse_binary(FoxLexer* lex, FoxCompilerContext* ctx, int min_prec) {
 }
 
 static int parse_expression(FoxLexer* lex, FoxCompilerContext* ctx) {
-    return parse_binary(lex, ctx, 1);
+    if (ctx->parse_depth >= FOX_MAX_PARSE_DEPTH) {
+        if (!ctx->has_type_error) {
+            ctx->has_type_error = 1;
+            fox_copy_str(ctx->type_err_msg, "Maximum parser recursion depth exceeded", sizeof(ctx->type_err_msg));
+        }
+        return 0;
+    }
+    ctx->parse_depth++;
+    int res = parse_binary(lex, ctx, 1);
+    ctx->parse_depth--;
+    return res;
 }
 
 /* Parse an indented block strictly nested deeper than header_col */
 static void parse_indented_block(FoxLexer* lex, FoxCompilerContext* ctx, int header_col, int stop_on_alt_otherwise) {
+    if (ctx->parse_depth >= FOX_MAX_PARSE_DEPTH) {
+        if (!ctx->has_type_error) {
+            ctx->has_type_error = 1;
+            fox_copy_str(ctx->type_err_msg, "Maximum parser recursion depth exceeded", sizeof(ctx->type_err_msg));
+        }
+        return;
+    }
+    ctx->parse_depth++;
     while (lex->cur.type == TOK_NEWLINE) fox_lex_advance(lex);
-    if (lex->cur.type == TOK_EOF || lex->cur.col <= header_col) return;
+    if (lex->cur.type == TOK_EOF || lex->cur.col <= header_col) {
+        ctx->parse_depth--;
+        return;
+    }
     int body_indent = lex->cur.col;
-    while (lex->cur.type != TOK_EOF && lex->cur.col >= body_indent && lex->cur.col > header_col) {
+    while (lex->cur.type != TOK_EOF && !ctx->has_type_error &&
+           lex->cur.col >= body_indent && lex->cur.col > header_col) {
         if (stop_on_alt_otherwise &&
             (lex->cur.type == TOK_KW_OTHERWISE || lex->cur.type == TOK_KW_ALT)) {
             break;
@@ -631,6 +652,7 @@ static void parse_indented_block(FoxLexer* lex, FoxCompilerContext* ctx, int hea
             fox_lex_advance(lex);
         }
     }
+    ctx->parse_depth--;
 }
 
 /* Statement Parser */
@@ -1247,6 +1269,10 @@ static void parse_statement(FoxLexer* lex, FoxCompilerContext* ctx) {
 }
 
 int fox_compile_source(const char* source, FoxCompilerContext* ctx, char* err_buf, size_t err_buf_size) {
+    if (!ctx) {
+        if (err_buf && err_buf_size > 0) snprintf(err_buf, err_buf_size, "Null compiler context");
+        return -1;
+    }
     if (!source || !*source) {
         if (err_buf && err_buf_size > 0) snprintf(err_buf, err_buf_size, "Empty source input");
         return -1;
@@ -1257,7 +1283,7 @@ int fox_compile_source(const char* source, FoxCompilerContext* ctx, char* err_bu
     FoxLexer lex;
     fox_lexer_init(&lex, source);
 
-    while (lex.cur.type != TOK_EOF) {
+    while (lex.cur.type != TOK_EOF && !ctx->has_type_error) {
         int prev_pos = lex.pos;
         ctx->next_reg = 0;
         parse_statement(&lex, ctx);

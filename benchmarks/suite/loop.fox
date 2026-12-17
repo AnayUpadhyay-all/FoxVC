@@ -1,0 +1,6 @@
+shift sum = 0
+shift i = 0
+spin i < 10000000
+    sum = sum + (i * 3) + 1
+    i = i + 1
+say sum

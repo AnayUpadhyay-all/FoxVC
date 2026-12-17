@@ -27,6 +27,7 @@
 #endif
 
 static char* read_file_string(const char* filepath) {
+    if (!filepath || !*filepath) return NULL;
     FILE* f = fopen(filepath, "rb");
     if (!f) return NULL;
 
@@ -35,7 +36,7 @@ static char* read_file_string(const char* filepath) {
         return NULL;
     }
     long sz = ftell(f);
-    if (sz < 0) {
+    if (sz < 0 || (unsigned long)sz > 64UL * 1024UL * 1024UL) {
         fclose(f);
         return NULL;
     }
@@ -51,6 +52,18 @@ static char* read_file_string(const char* filepath) {
     buf[rd] = '\0';
     fclose(f);
     return buf;
+}
+
+static int is_safe_cli_arg(const char* s) {
+    if (!s || !*s) return 0;
+    for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+        unsigned char c = *p;
+        if (c < 32 || c == '"' || c == '\'' || c == '`' || c == '$' ||
+            c == ';' || c == '|' || c == '&' || c == '>' || c == '<') {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static int has_fox_extension(const char* name) {
@@ -122,10 +135,16 @@ static int run_test_file(const char* filepath) {
         fox_lex_advance(&lex);
     }
 
-    size_t full_len = strlen(source) + extra_len + 2;
+    size_t slen = strlen(source);
+    if (slen > SIZE_MAX - extra_len - 2) {
+        free(source);
+        return 1;
+    }
+    size_t full_len = slen + extra_len + 2;
     char* combined = (char*)malloc(full_len);
     if (!combined) {
         free(source);
+        source = NULL;
         return 1;
     }
     snprintf(combined, full_len, "%s%s", source, extra);
@@ -140,7 +159,9 @@ static int run_test_file(const char* filepath) {
     }
 
     free(combined);
+    combined = NULL;
     free(source);
+    source = NULL;
     return rc;
 }
 
@@ -401,9 +422,15 @@ int main(int argc, char** argv) {
 #ifdef _WIN32
         size_t olen = strlen(out_buf);
         if (olen < 4 || strcmp(out_buf + olen - 4, ".exe") != 0) {
-            if (olen + 4 < sizeof(out_buf)) strcat(out_buf, ".exe");
+            if (olen + 4 < sizeof(out_buf)) {
+                memcpy(out_buf + olen, ".exe", 5);
+            }
         }
 #endif
+        if (!is_safe_cli_arg(out_buf)) {
+            fprintf(stderr, "Error: Unsafe output binary path '%s'\n", out_buf);
+            return 1;
+        }
 
         char* raw_source = read_file_string(src_file);
         if (!raw_source) {

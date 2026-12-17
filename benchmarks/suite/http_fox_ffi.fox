@@ -1,0 +1,8 @@
+# FoxVC C FFI HTTP/1.1 Server Driver
+shift lib = cOpen("/tmp/fox_bench/libfoxhttp.so")
+guard lib > 0
+shift serve = cBind(lib, "fox_http_serve", "ii:i")
+guard serve > 0
+shift served = cCall(serve, 18902, 2000)
+guard served == 2000
+guard cClose(lib) == 1

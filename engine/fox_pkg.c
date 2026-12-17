@@ -38,18 +38,40 @@ typedef struct {
 } FoxModGraph;
 
 static int buf_append(FoxStrBuf* b, const char* s, size_t n) {
+    if (!b || (!s && n > 0)) return -1;
+    if (n > SIZE_MAX - b->len - 1) return -1;
     if (b->len + n + 1 > b->cap) {
         size_t ncap = b->cap ? b->cap : FOX_BUF_INIT;
-        while (ncap < b->len + n + 1) ncap *= 2;
+        size_t needed = b->len + n + 1;
+        while (ncap < needed) {
+            if (ncap > SIZE_MAX / 2) {
+                ncap = needed;
+                break;
+            }
+            ncap *= 2;
+        }
         char* p = (char*)realloc(b->data, ncap);
         if (!p) return -1;
         b->data = p;
         b->cap = ncap;
     }
-    memcpy(b->data + b->len, s, n);
+    if (n > 0) memcpy(b->data + b->len, s, n);
     b->len += n;
     b->data[b->len] = '\0';
     return 0;
+}
+
+static int is_safe_shell_arg(const char* s) {
+    if (!s || !*s) return 0;
+    for (const unsigned char* p = (const unsigned char*)s; *p; p++) {
+        unsigned char c = *p;
+        if (c < 32 || c == '"' || c == '\'' || c == '`' || c == '$' ||
+            c == ';' || c == '|' || c == '&' || c == '>' || c == '<' ||
+            c == '(' || c == ')' || c == '\n' || c == '\r') {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 static int file_exists(const char* path) {
@@ -63,13 +85,15 @@ static int dir_exists(const char* path) {
 }
 
 static char* pkg_read_file(const char* path) {
+    if (!path || !*path) return NULL;
     FILE* f = fopen(path, "rb");
     if (!f) return NULL;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
     long sz = ftell(f);
-    if (sz < 0) { fclose(f); return NULL; }
+    if (sz < 0 || (unsigned long)sz > 16UL * 1024UL * 1024UL) { fclose(f); return NULL; }
     fseek(f, 0, SEEK_SET);
-    char* buf = (char*)malloc((size_t)sz + 1);
+    size_t alloc_sz = (size_t)sz + 1;
+    char* buf = (char*)malloc(alloc_sz);
     if (!buf) { fclose(f); return NULL; }
     size_t rd = fread(buf, 1, (size_t)sz, f);
     buf[rd] = '\0';
@@ -165,6 +189,9 @@ static int resolve_recursive(const char* file_path, const char* source, FoxModGr
     get_dirname(canon, base_dir, sizeof(base_dir));
 
     FoxStrBuf self_body = {NULL, 0, 0};
+    char* mod_src = NULL;
+    int status = -1;
+    if (!source || !g || !out) return -1;
     const char* p = source;
     while (*p) {
         const char* nl = strchr(p, '\n');
@@ -174,26 +201,21 @@ static int resolve_recursive(const char* file_path, const char* source, FoxModGr
             char mod_path[1024];
             if (locate_module(base_dir, spec, mod_path, sizeof(mod_path)) != 0) {
                 snprintf(err, err_sz, "Module '%s' not found (try: mit install %s)", spec, spec);
-                free(self_body.data);
-                return -1;
+                goto cleanup;
             }
-            char* mod_src = pkg_read_file(mod_path);
+            mod_src = pkg_read_file(mod_path);
             if (!mod_src) {
                 snprintf(err, err_sz, "Could not read module '%s'", mod_path);
-                free(self_body.data);
-                return -1;
+                goto cleanup;
             }
             int rc = resolve_recursive(mod_path, mod_src, g, out, err, err_sz);
             free(mod_src);
-            if (rc != 0) {
-                free(self_body.data);
-                return -1;
-            }
+            mod_src = NULL;
+            if (rc != 0) goto cleanup;
         } else {
             if (buf_append(&self_body, p, line_len) != 0 || buf_append(&self_body, "\n", 1) != 0) {
-                free(self_body.data);
                 snprintf(err, err_sz, "Out of memory resolving modules");
-                return -1;
+                goto cleanup;
             }
         }
         p = nl ? (nl + 1) : (p + line_len);
@@ -201,19 +223,26 @@ static int resolve_recursive(const char* file_path, const char* source, FoxModGr
 
     if (self_body.data && self_body.len > 0) {
         if (buf_append(out, self_body.data, self_body.len) != 0) {
-            free(self_body.data);
             snprintf(err, err_sz, "Out of memory assembling modules");
-            return -1;
+            goto cleanup;
         }
     }
-    free(self_body.data);
 
-    g->visiting_count--;
     fox_copy_str(g->visited[g->visited_count++], canon, 1024);
-    return 0;
+    status = 0;
+
+cleanup:
+    free(mod_src);
+    free(self_body.data);
+    if (g->visiting_count > 0) g->visiting_count--;
+    return status;
 }
 
 char* fox_resolve_modules(const char* entry_path, const char* source, char* err_buf, size_t err_buf_size) {
+    if (!source) {
+        if (err_buf && err_buf_size) snprintf(err_buf, err_buf_size, "Null source input");
+        return NULL;
+    }
     FoxModGraph* g = (FoxModGraph*)calloc(1, sizeof(FoxModGraph));
     if (!g) {
         if (err_buf && err_buf_size) snprintf(err_buf, err_buf_size, "Out of memory");
@@ -361,6 +390,7 @@ static int remove_pack_dep(const char* pkg) {
 }
 
 static int copy_dir_recursive(const char* src, const char* dst) {
+    if (!is_safe_shell_arg(src) || !is_safe_shell_arg(dst)) return -1;
     fox_mkdir(dst);
     char cmd[2048];
 #ifdef _WIN32
@@ -382,8 +412,8 @@ static int install_one_package(const char* raw_spec) {
 
     char name[128];
     pkg_base_name(spec, name, sizeof(name));
-    if (!*name) {
-        fprintf(stderr, "Error: Invalid package name '%s'\n", raw_spec);
+    if (!*name || !is_safe_shell_arg(name) || !is_safe_shell_arg(ver) || !is_safe_shell_arg(spec)) {
+        fprintf(stderr, "Error: Invalid package name or version '%s'\n", raw_spec);
         return 1;
     }
 
@@ -535,7 +565,7 @@ int fox_mit_main(int argc, char** argv) {
     }
 
     if (strcmp(argv[1], "remove") == 0 || strcmp(argv[1], "rm") == 0) {
-        if (argc < 3) {
+        if (argc < 3 || !is_safe_shell_arg(argv[2])) {
             fprintf(stderr, "Error: Usage: mit remove <pkg>\n");
             return 1;
         }

@@ -244,6 +244,7 @@ static double conc_sleep_ms(double ms) {
 }
 
 int fox_conc_dispatch(const char* name, const double* args, int argc, double* out_val) {
+    if (!name || !out_val) return 0;
     if (strcmp(name, "spawn") == 0) {
         *out_val = conc_spawn(args, argc);
         return 1;
@@ -287,6 +288,7 @@ void fox_conc_set_program(const int* inst, int inst_len, const double* num_const
     (void)str_consts; (void)str_consts_len; (void)funcs; (void)func_count;
 }
 int fox_conc_dispatch(const char* name, const double* args, int argc, double* out_val) {
+    if (!name || !out_val) return 0;
     (void)name; (void)args; (void)argc; (void)out_val;
     return 0;
 }

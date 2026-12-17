@@ -1,0 +1,37 @@
+# FoxVC Zero-Dependency C FFI Test (tests/test_ffi.fox)
+# Tests calling libm.so.6 and libc.so.6 directly from FoxVC
+
+shift libm = cOpen("libm.so.6")
+guard libm > 0
+
+shift c_pow = cBind(libm, "pow", "dd:d")
+guard c_pow > 0
+shift p = cCall(c_pow, 2, 10)
+guard p == 1024
+
+shift c_hypot = cBind(libm, "hypot", "dd:d")
+guard c_hypot > 0
+guard cCall(c_hypot, 3, 4) == 5
+
+shift libc = cOpen("libc.so.6")
+guard libc > 0
+
+shift c_strlen = cBind(libc, "strlen", "s:l")
+guard c_strlen > 0
+guard cCall(c_strlen, "FoxVC-FFI") == 9
+
+shift c_abs = cBind(libc, "abs", "i:i")
+guard c_abs > 0
+guard cCall(c_abs, -42) == 42
+
+shift buf = cBuf(64)
+guard buf > 0
+shift copied = cStrSet(buf, "hello-c-buf")
+guard copied == 11
+shift c_strlen_p = cBind(libc, "strlen", "p:l")
+guard cCall(c_strlen_p, buf) == 11
+guard cFree(buf) == 1
+
+guard cClose(libm) == 1
+guard cClose(libc) == 1
+say "FFI OK: pow(2,10)=1024, hypot(3,4)=5, strlen('FoxVC-FFI')=9"

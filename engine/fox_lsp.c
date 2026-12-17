@@ -116,6 +116,19 @@ static char* json_get_large_str(const char* json, const char* key) {
     return out;
 }
 
+static int parse_int_strict(const char* s, int def_val, int min_val, int max_val) {
+    if (!s) return def_val;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s == '\0') return def_val;
+    errno = 0;
+    char* end = NULL;
+    long v = strtol(s, &end, 10);
+    if (errno != 0 || end == s || v < (long)min_val || v > (long)max_val) {
+        return def_val;
+    }
+    return (int)v;
+}
+
 static int json_get_int(const char* json, const char* key, int def_val) {
     char pat[128];
     snprintf(pat, sizeof(pat), "\"%s\"", key);
@@ -123,7 +136,9 @@ static int json_get_int(const char* json, const char* key, int def_val) {
     if (!p) return def_val;
     p += strlen(pat);
     while (*p == ' ' || *p == '\t' || *p == ':') p++;
-    if ((*p >= '0' && *p <= '9') || *p == '-') return atoi(p);
+    if ((*p >= '0' && *p <= '9') || *p == '-') {
+        return parse_int_strict(p, def_val, INT_MIN, INT_MAX);
+    }
     return def_val;
 }
 
@@ -215,15 +230,22 @@ static void publish_diagnostics(const char* uri, const char* text) {
     const char* path = (strncmp(uri, "file://", 7) == 0) ? uri + 7 : "main.fox";
     char err[256] = {0};
     char* resolved = fox_resolve_modules(path, text, err, sizeof(err));
-    const char* compile_src = resolved ? resolved : text;
-
-    FoxCompilerContext* ctx = (FoxCompilerContext*)malloc(sizeof(FoxCompilerContext));
+    FoxCompilerContext* ctx = NULL;
     int rc = -1;
-    if (ctx) {
-        rc = resolved ? fox_compile_source(compile_src, ctx, err, sizeof(err)) : -1;
-        free(ctx);
+
+    if (!resolved) goto cleanup;
+    ctx = (FoxCompilerContext*)malloc(sizeof(FoxCompilerContext));
+    if (!ctx) {
+        snprintf(err, sizeof(err), "Out of memory");
+        goto cleanup;
     }
+    rc = fox_compile_source(resolved, ctx, err, sizeof(err));
+
+cleanup:
+    free(ctx);
+    ctx = NULL;
     free(resolved);
+    resolved = NULL;
 
     if (rc == 0) {
         char msg[2560];
@@ -235,7 +257,7 @@ static void publish_diagnostics(const char* uri, const char* text) {
         int err_line = 0;
         const char* lp = strstr(err, "line ");
         if (lp) {
-            int l = atoi(lp + 5);
+            int l = parse_int_strict(lp + 5, 0, 1, 1000000);
             if (l > 0) err_line = l - 1;
         }
         char esc_err[512];
@@ -287,7 +309,8 @@ int fox_lsp_main(int argc, char** argv) {
         size_t content_len = 0;
         do {
             if (strncmp(header, "Content-Length:", 15) == 0) {
-                content_len = (size_t)atol(header + 15);
+                int parsed_len = parse_int_strict(header + 15, 0, 1, 4 * 1024 * 1024);
+                content_len = (parsed_len > 0) ? (size_t)parsed_len : 0;
             }
             if (strcmp(header, "\r\n") == 0 || strcmp(header, "\n") == 0) break;
         } while (fgets(header, sizeof(header), stdin));
@@ -296,6 +319,11 @@ int fox_lsp_main(int argc, char** argv) {
         char* body = (char*)malloc(content_len + 1);
         if (!body) break;
         size_t rd = fread(body, 1, content_len, stdin);
+        if (rd != content_len) {
+            free(body);
+            body = NULL;
+            break;
+        }
         body[rd] = '\0';
 
         char method[128] = {0};
